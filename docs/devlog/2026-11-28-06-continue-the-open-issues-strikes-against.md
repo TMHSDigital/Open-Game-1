@@ -13,7 +13,7 @@ clip: null
 
 ## Narrative
 
-<!-- narrative -->
+A crouched player is no longer a free dodge (#88). The strike target finder used chest heights to tell another floor apart, and a crouched chest fell outside its limit, so the opponent's strikes had no target and no step-in. It now compares feet. The punches still passed over a crouched player, because they are authored at standing height, so the opponent now kicks a crouched target instead. In the fight test, both kicks against a crouched body guard landed, reduced by the guard. Before, all three strikes missed by about 80 cm. The rest of #50 is done except two small leftovers. The release script's upload is now gate, build and record steps, and the two map scripts share one set of helpers and one lighting rig, checked by comparing captures before and after. For #49, a new test measures 30 fighters standing, staggered and ragdolled. A stagger now writes only the struck motors, and a ragdoll looks for a fallback stand spot far less often. The gains are small, and the measurement showed the biggest cost is elsewhere: every character's nearby-body overlap, which needs its own design. Build 0.1.22 is on the development branch. Next: the tracking cost (#49), and the tuning regroup (#34) as its own change.
 
 ## Changes
 
