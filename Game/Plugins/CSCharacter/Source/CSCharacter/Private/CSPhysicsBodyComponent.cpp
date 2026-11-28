@@ -4,6 +4,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "CSCharacter.h"
+#include "CSDamageComponent.h"
 #include "CSGuardComponent.h"
 #include "CSStaminaComponent.h"
 #include "CSCharacterLog.h"
@@ -1208,6 +1209,11 @@ ECSContactResult UCSPhysicsBodyComponent::ReceiveContact(AActor* OtherActor, FNa
 			}
 		}
 		ContactTimes.Add(OtherActor, Now);
+	}
+	// Whatever the body is doing, what got past the guard bruises the body it struck (decision 0027).
+	if (UCSDamageComponent* Damage = Character->GetDamage())
+	{
+		Damage->AddHit(BodyBone, float(Change.Size()));
 	}
 
 	ECSContactResult Result = ECSContactResult::Ignored;

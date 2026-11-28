@@ -29,7 +29,8 @@ struct FCSSettingRow
  * is put back to its default by Sanitize when the settings are first read.
  *
  * Applied by ACSPlayerController::ApplySettings (look scale and field of view on the character, the
- * volume, the reticle and the focus pause); the camera shake is read by UCSHitFeedback.
+ * volume, the reticle, the focus pause and whether bruises show); the camera shake is read by
+ * UCSHitFeedback.
  */
 UCLASS(Config = GameUserSettings)
 class COMBATSIMULATOR_API UCSGameSettings : public UObject
@@ -109,6 +110,10 @@ public:
 	/** How hard hits shake the camera, 0 (none) to 1 (as tuned). */
 	UPROPERTY(Config)
 	float CameraShake = 1.f;
+
+	/** Bruises on hit body parts (decision 0027); off hides them, the damage is still kept. */
+	UPROPERTY(Config)
+	bool bShowBruises = true;
 
 	/** The game's master volume, 0 to 1. */
 	UPROPERTY(Config)

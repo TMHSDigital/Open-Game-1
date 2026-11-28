@@ -71,7 +71,8 @@ bool FCSSettingsDefaultsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Camera shake as tuned"), Settings->CameraShake, 1.f);
 	TestEqual(TEXT("Full volume"), Settings->MasterVolume, 1.f);
 	TestTrue(TEXT("Pauses when the window loses focus"), Settings->bPauseOnFocusLoss);
-	TestEqual(TEXT("Eight rows"), UCSGameSettings::Rows().Num(), 8);
+	TestTrue(TEXT("Bruises show"), Settings->bShowBruises);
+	TestEqual(TEXT("Nine rows"), UCSGameSettings::Rows().Num(), 9);
 	for (const FCSSettingRow& Row : UCSGameSettings::Rows())
 	{
 		TestEqual(FString::Printf(TEXT("%s reads its default"), *Row.Key.ToString()), Settings->GetValue(Row.Key), Row.Default);

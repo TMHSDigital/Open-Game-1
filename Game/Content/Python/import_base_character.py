@@ -4,7 +4,9 @@ Makes or refreshes:
   SK_BaseCharacter            skeletal mesh, from Art/Characters/Base/SK_BaseCharacter.fbx, with the
                               socket `eyes` on the head bone (first-person camera, EYES_CM below)
   SK_BaseCharacter_Skeleton   its skeleton (UE5 humanoid bone names, 89 bones)
-  M_BaseCharacter             the material instance the import makes for the one material slot
+  M_BaseCharacter             the material instance the import makes for the one material slot;
+                              replaced on the slot by M_BaseCharacterSkin (character_skin.py, which
+                              also turns on the mesh's CPU access for bruising)
   PHYS_BaseCharacter          ragdoll physics asset: a capsule per major bone, human-range joint
                               limits (RAGDOLL below), built by UCSRagdollBuilder (CSCharacter plugin)
   DA_MovementTuning           UCSMovementTuning with the starting values; created only when missing,
@@ -25,6 +27,8 @@ or from a running editor through the Unreal MCP server (call_tool, Python execut
 import os
 
 import unreal
+
+import character_skin
 
 DEST = "/Game/Characters/Base"
 MESH_NAME = "SK_BaseCharacter"
@@ -229,6 +233,7 @@ def main():
             raise RuntimeError("Could not delete the import's own " + AUTO_PHYS_PATH)
         log("deleted the import's own SK_BaseCharacter_PhysicsAsset")
 
+    character_skin.build(mesh)
     ensure_tuning()
     if not lib.save_directory(DEST, only_if_is_dirty=True, recursive=True):
         raise RuntimeError("Could not save " + DEST)

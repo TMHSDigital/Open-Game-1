@@ -2,6 +2,7 @@
 
 #include "AudioDevice.h"
 #include "CSCameraRig.h"
+#include "CSDamageComponent.h"
 #include "CSStrikeComponent.h"
 #include "Engine/Canvas.h"
 #include "GameFramework/HUD.h"
@@ -72,6 +73,7 @@ void ACSPlayerController::ApplySettings()
 			Audio->SetTransientPrimaryVolume(Settings->MasterVolume);
 		}
 	}
+	UCSDamageComponent::SetBruisesShown(Settings->bShowBruises);
 	ACSCharacter* Possessed = Cast<ACSCharacter>(GetPawn());
 	if (!Possessed)
 	{

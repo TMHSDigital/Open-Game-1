@@ -9,6 +9,7 @@
 class UCameraComponent;
 class UCSCameraRig;
 class UCSDevTools;
+class UCSDamageComponent;
 class UCSGuardComponent;
 class UCSStaminaComponent;
 class UCSPhysicsBodyComponent;
@@ -150,6 +151,9 @@ public:
 
 	/** Stamina: what strikes, dodges and blocked hits cost (decision 0020). */
 	UCSStaminaComponent* GetStamina() const { return Stamina; }
+
+	/** Damage per body part, shown as bruises (decision 0027). */
+	UCSDamageComponent* GetDamage() const { return Damage; }
 
 	/** Throws Move (UCSStrikeComponent::StartMove), as the keys do. Returns whether it started. */
 	UFUNCTION(BlueprintCallable, Category = "CS|Strike")
@@ -399,6 +403,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = "CS|Stamina")
 	TObjectPtr<UCSStaminaComponent> Stamina;
+
+	UPROPERTY(VisibleAnywhere, Category = "CS|Damage")
+	TObjectPtr<UCSDamageComponent> Damage;
 
 	bool bCombatStance = false;
 	/** Distance to the nearest other standing character, cm, from the last UpdateCombatStance (huge: none). */

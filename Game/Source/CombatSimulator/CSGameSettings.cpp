@@ -10,6 +10,7 @@ namespace
 	const FName FieldOfViewKey(TEXT("FieldOfView"));
 	const FName ShowReticleKey(TEXT("ShowReticle"));
 	const FName CameraShakeKey(TEXT("CameraShake"));
+	const FName ShowBruisesKey(TEXT("ShowBruises"));
 	const FName MasterVolumeKey(TEXT("MasterVolume"));
 	const FName PauseOnFocusLossKey(TEXT("PauseOnFocusLoss"));
 
@@ -88,6 +89,7 @@ const TArray<FCSSettingRow>& UCSGameSettings::Rows()
 		NumberRow(FieldOfViewKey, TEXT("Field of view"), 60.f, 110.f, 1.f, BaseFieldOfView),
 		SwitchRow(ShowReticleKey, TEXT("Show reticle"), true, TEXT("Display")),
 		NumberRow(CameraShakeKey, TEXT("Camera shake"), 0.f, 1.f, 0.05f, 1.f, TEXT("Display")),
+		SwitchRow(ShowBruisesKey, TEXT("Show bruises"), true, TEXT("Display")),
 		NumberRow(MasterVolumeKey, TEXT("Master volume"), 0.f, 1.f, 0.05f, 1.f, TEXT("Audio")),
 		SwitchRow(PauseOnFocusLossKey, TEXT("Pause when the window loses focus"), true, TEXT("Game")),
 	};
@@ -125,6 +127,10 @@ float UCSGameSettings::GetValue(FName Key) const
 	{
 		return CameraShake;
 	}
+	if (Key == ShowBruisesKey)
+	{
+		return bShowBruises ? 1.f : 0.f;
+	}
 	if (Key == MasterVolumeKey)
 	{
 		return MasterVolume;
@@ -161,6 +167,10 @@ bool UCSGameSettings::SetField(FName Key, float Value)
 	else if (Key == CameraShakeKey)
 	{
 		CameraShake = Value;
+	}
+	else if (Key == ShowBruisesKey)
+	{
+		bShowBruises = Value >= 0.5f;
 	}
 	else if (Key == MasterVolumeKey)
 	{

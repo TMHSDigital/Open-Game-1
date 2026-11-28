@@ -518,6 +518,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Defence", meta = (UIMin = "1", UIMax = "100", Units = "cm"))
 	float BlockOffHeightFalloff = 35.f;
 
+	/**
+	 * Bruising (decision 0027): the velocity change, cm/s, that hits landing on one body part must add
+	 * up to before it is fully bruised. Each landed hit adds its velocity change over this to the part.
+	 * Measured: a punch lands 50 to 80 on the head or chest, a kick about 300, so at 250 one punch
+	 * turns a part light red, two full red, and about four dark purple.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Damage", meta = (UIMin = "50", UIMax = "5000", Units = "cm/s"))
+	float BruiseFullSpeed = 250.f;
+
 	/** With the guard up, movement is at most this share of a jog. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Defence", meta = (UIMin = "0.1", UIMax = "1"))
 	float BlockSpeedScale = 0.5f;

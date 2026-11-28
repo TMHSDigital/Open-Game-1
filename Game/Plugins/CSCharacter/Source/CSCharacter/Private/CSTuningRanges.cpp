@@ -130,6 +130,8 @@ namespace
 		{TEXT("DodgeStaminaCost"), TEXT("Stamina"), TEXT(""), 0.f, 50.f, 1.f},
 		{TEXT("GuardReturnShare"), TEXT("Stamina"), TEXT("x"), 0.f, 1.f, 0.01f},
 		{TEXT("PunchMass"), TEXT("Punch"), TEXT("kg"), 1.f, 100.f, 0.5f},
+
+		{TEXT("BruiseFullSpeed"), TEXT("Damage"), TEXT("cm/s"), 50.f, 5000.f, 10.f},
 	};
 
 	/** "HitProfile.PositionStrength" -> "Hit Profile: Position Strength". */
