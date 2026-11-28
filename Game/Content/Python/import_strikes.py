@@ -44,6 +44,12 @@ def import_clip(path, skeleton):
     common = pipeline.get_editor_property("common_skeletal_meshes_and_animations_properties")
     common.set_editor_property("skeleton", skeleton)
     common.set_editor_property("import_only_animations", True)
+    # An animation-only FBX has no bind pose (no mesh is exported), so Interchange warned "Imported
+    # skeleton has some invalid bind poses" once per clip and fell back to the time-zero pose. That
+    # pose only feeds the skeleton it would build, and with a skeleton given here that skeleton node is
+    # disabled (InterchangeGenericCommonSkeletalMeshesAndAnimationsProperties.cpp, UE 5.8): asking for
+    # time zero up front changes nothing in the import and leaves out the warning (issue #85).
+    common.set_editor_property("use_t0_as_ref_pose", True)
     pipeline.get_editor_property("mesh_pipeline").set_editor_property("import_skeletal_meshes", False)
     pipeline.get_editor_property("mesh_pipeline").set_editor_property("import_static_meshes", False)
     pipeline.get_editor_property("animation_pipeline").set_editor_property("import_animations", True)
