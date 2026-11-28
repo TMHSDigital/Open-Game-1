@@ -45,7 +45,7 @@ It is an early prototype, made by one developer, and every design decision, work
 | **Engine** | Unreal Engine 5.8, C++ project in [`Game/`](Game/): a start plane, a movement gym and a capture stage |
 | **Latest block** | [Decision 0025](docs/decisions/0025-strikes-are-authored-motion-physics-only-for-the-hit-reactio.md): strikes are authored motion, physics only for the hit reaction |
 | **Steam** | Build 0.1.20 is live on the private development branch; the default branch has 0.1.20 too (promoted 2026-11-28); the game is not publicly available yet ([setup checklist](docs/steam/SETUP-CHECKLIST.md), [build history](https://tmhsdigital.github.io/Open-Game-1/builds.html)) |
-| **Latest devlog** | [Open issues: strike clip pipeline fixes and shared tool helpers](docs/devlog/2026-11-28-03-work-through-open-github-issues-repo-aud.md) |
+| **Latest devlog** | [CI green again: the strike builder's lint warning](docs/devlog/2026-11-28-04-fix-ci-ruff-b023-in-the-strike-builder-8.md) |
 
 ## In the build
 
