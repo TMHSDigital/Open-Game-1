@@ -437,14 +437,10 @@ function Show-Usage {
     Write-Host 'Usage: pwsh tools/steam/release.ps1 <dev|upload-only|dry-run|preview|status|promote <ver>|promoted <ver>> [-SkipPackage] [-Notes "text"]'
 }
 
-function Invoke-Upload {
-    $m = Get-UploadMode $Mode
-    $realUpload = $m.Bump
+# Gates 1-10, in order; the first failure stops the run. Gate 5 sets $script:currentVersion and
+# $script:nextVersion. Returns the staging folder gate 10 recreated.
+function Invoke-UploadGates($m, $ledger, [string]$iniPath) {
     $gitWarnOnly = $m.GitWarnOnly
-    $iniPath = Join-Path $RepoDir 'Game\Config\DefaultGame.ini'
-    $ledger = Read-Ledger $LedgerPath
-
-    # --- Gates, in order; the first failure stops the run -----------------------------------
     if ($SkipGitGates) { Write-Host 'gates 1-3 skipped (-SkipGitGates)' }
     else {
         Invoke-Gate 1 'on main' {
@@ -517,26 +513,15 @@ function Invoke-Upload {
         if (@(Get-ChildItem -LiteralPath $staging -Force).Count) { "$staging is not empty after recreating it." }
     }
 
-    # --- Version: dev and upload-only bump and commit before packaging -------------------------
-    # The bump commit stays local until the build is on Steam: it is pushed together with the
-    # ledger row. If packaging, staging or steamcmd fails first, the commit is undone, so a failed
-    # run leaves no public "release" commit for a build that does not exist.
-    $version = $script:nextVersion
-    $bumpCommitted = $false; $buildMayExist = $false
-    if ($realUpload) {
-        Set-ProjectVersion $iniPath $version
-        if ($SkipGitGates) { Write-Host "ProjectVersion bumped to $version (not committed: -SkipGitGates)." }
-        else {
-            Invoke-Git add '--' 'Game/Config/DefaultGame.ini' | Out-Null
-            Invoke-Git commit -q -m "chore: release $version" '--' 'Game/Config/DefaultGame.ini' | Out-Null
-            $bumpCommitted = $true
-            Write-Host "ProjectVersion bumped to $version and committed (pushed after the upload)."
-        }
-    }
-    else { Write-Host "Version for this run: $version (ProjectVersion stays $($script:currentVersion); $Mode does not bump)." }
-    $sha = ((Invoke-Git rev-parse HEAD) | Out-String).Trim()
+    $staging
+}
 
-    try {
+# Packages, stages, runs gate 11, renders the VDFs and runs steamcmd (not for dry-run). Fills in
+# $Result as it goes, so the caller still sees it when this throws: BuildIdSeen once steamcmd printed
+# a BuildID (the build may exist on Steam even if a later check fails), Stopped when the mode ends
+# here (dry-run), BuildId at the end.
+function Invoke-UploadBuild($m, [string]$version, [string]$sha, [string]$staging, $Result) {
+    $realUpload = $m.Bump
     # --- Package and stage ---------------------------------------------------------------------
     if (-not $SkipPackage) {
         if ($BuildDir) { $env:CS_PACKAGE_DIR = $BuildDir }
@@ -588,6 +573,7 @@ function Invoke-Upload {
         Write-Host 'Dry run complete. Nothing was uploaded and ProjectVersion was not bumped.'
         Write-Host "The upload step would run: $steamLine"
         Write-Host 'To release: pwsh tools/steam/release.ps1 dev'
+        $Result.Stopped = $true
         return
     }
 
@@ -598,7 +584,7 @@ function Invoke-Upload {
     $run = Invoke-SteamCmd (@($noPrompt) + @('+login', $env:STEAM_BUILD_ACCOUNT, '+run_app_build', $appVdf, '+quit')) (Join-Path $WorkDir 'steamcmd.log')
     $errors = @($run.Lines | Where-Object { $_ -match 'ERROR!' })
     $buildId = Get-BuildIdFromLog $run.Lines
-    if ($buildId) { $buildMayExist = $true }
+    if ($buildId) { $Result.BuildIdSeen = $true }
     if ($run.Code -ne 0 -or $errors.Count) {
         $msg = "steamcmd failed (exit $($run.Code), $($errors.Count) ERROR! line(s)). Nothing was recorded. Log: $(Join-Path $WorkDir 'steamcmd.log')"
         if ($values.SETLIVE -and ($errors -match '(?i)branch')) {
@@ -607,23 +593,12 @@ function Invoke-Upload {
         Stop-Release 30 $msg
     }
     if (-not $buildId) { Stop-Release 31 "steamcmd printed no BuildID. Nothing was recorded. Log: $(Join-Path $WorkDir 'steamcmd.log')" }
-    }
-    catch {
-        $failure = $_.Exception.Message
-        if ($bumpCommitted -and $buildMayExist) {
-            # The build may be on Steam under this version: keep the version and publish its commit.
-            try { Invoke-Git push -q origin HEAD:main | Out-Null; $failure += " The 'chore: release $version' commit was kept and pushed, because the build may exist on Steam." }
-            catch { $failure += " The 'chore: release $version' commit is local only: push it by hand." }
-        }
-        elseif ($bumpCommitted) {
-            Invoke-Git reset -q --soft 'HEAD~1' | Out-Null
-            Invoke-Git reset -q HEAD '--' 'Game/Config/DefaultGame.ini' | Out-Null
-            Invoke-Git checkout -q '--' 'Game/Config/DefaultGame.ini' | Out-Null
-            $failure += " The version bump to $version was undone; nothing was pushed."
-        }
-        throw $failure
-    }
+    $Result.BuildId = $buildId
+}
 
+# After steamcmd: a preview stops here; otherwise the ledger row, its commit, the GitHub prerelease
+# and the deployment.
+function Save-UploadRecord($m, $ledger, [string]$version, [string]$sha, [string]$buildId) {
     if (-not $m.Record) {
         Write-Host "Preview build $buildId finished: nothing uploaded. Manifest and logs in $(Join-Path $WorkDir 'output')."
         return
@@ -664,6 +639,58 @@ function Invoke-Upload {
     catch {
         Stop-Release 1 "The upload and ledger row are done, but a GitHub step failed: $($_.Exception.Message) Create the release or deployment by hand; do not re-run the upload."
     }
+}
+
+function Invoke-Upload {
+    $m = Get-UploadMode $Mode
+    $realUpload = $m.Bump
+    $iniPath = Join-Path $RepoDir 'Game\Config\DefaultGame.ini'
+    $ledger = Read-Ledger $LedgerPath
+    $staging = Invoke-UploadGates $m $ledger $iniPath | Select-Object -Last 1
+
+    # --- Version: dev and upload-only bump and commit before packaging -------------------------
+    # The bump commit stays local until the build is on Steam: it is pushed together with the
+    # ledger row. If packaging, staging or steamcmd fails first, the commit is undone, so a failed
+    # run leaves no public "release" commit for a build that does not exist.
+    $version = $script:nextVersion
+    $bumpCommitted = $false; $buildMayExist = $false
+    if ($realUpload) {
+        Set-ProjectVersion $iniPath $version
+        if ($SkipGitGates) { Write-Host "ProjectVersion bumped to $version (not committed: -SkipGitGates)." }
+        else {
+            Invoke-Git add '--' 'Game/Config/DefaultGame.ini' | Out-Null
+            Invoke-Git commit -q -m "chore: release $version" '--' 'Game/Config/DefaultGame.ini' | Out-Null
+            $bumpCommitted = $true
+            Write-Host "ProjectVersion bumped to $version and committed (pushed after the upload)."
+        }
+    }
+    else { Write-Host "Version for this run: $version (ProjectVersion stays $($script:currentVersion); $Mode does not bump)." }
+    $sha = ((Invoke-Git rev-parse HEAD) | Out-String).Trim()
+
+    $built = [pscustomobject]@{ BuildId = $null; BuildIdSeen = $false; Stopped = $false }
+    try {
+        Invoke-UploadBuild $m $version $sha $staging $built
+        if ($built.Stopped) { return }
+        $buildId = $built.BuildId
+    }
+    catch {
+        $buildMayExist = $built.BuildIdSeen
+        $failure = $_.Exception.Message
+        if ($bumpCommitted -and $buildMayExist) {
+            # The build may be on Steam under this version: keep the version and publish its commit.
+            try { Invoke-Git push -q origin HEAD:main | Out-Null; $failure += " The 'chore: release $version' commit was kept and pushed, because the build may exist on Steam." }
+            catch { $failure += " The 'chore: release $version' commit is local only: push it by hand." }
+        }
+        elseif ($bumpCommitted) {
+            Invoke-Git reset -q --soft 'HEAD~1' | Out-Null
+            Invoke-Git reset -q HEAD '--' 'Game/Config/DefaultGame.ini' | Out-Null
+            Invoke-Git checkout -q '--' 'Game/Config/DefaultGame.ini' | Out-Null
+            $failure += " The version bump to $version was undone; nothing was pushed."
+        }
+        throw $failure
+    }
+
+    Save-UploadRecord $m $ledger $version $sha $buildId
 }
 
 function Invoke-Status {
