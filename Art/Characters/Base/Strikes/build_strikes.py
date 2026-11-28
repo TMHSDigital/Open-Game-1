@@ -632,16 +632,33 @@ def checks(rig, name, keys, active):
     return out
 
 
+def missing_capture(wanted, segments, have_file):
+    """Why the captured strikes cannot be built, or None. Without the cuts the build would quietly
+    make the keyframed jab and cross and, with --install, replace the captured clips."""
+    fix = ("run `uv run --project tools --with numpy python Art/Characters/Base/Strikes/extract_mocap.py --fetch` "
+           "(docs/TOOLS.md), or pass --keyframed to build them from the key poses")
+    if not have_file:
+        return f"_scratch/cmu/segments.json is missing, so {', '.join(c for c, _ in wanted)} cannot be built from motion capture; {fix}"
+    absent = [f"{clip} ({cut})" for clip, cut in wanted if cut not in segments]
+    if absent:
+        return f"_scratch/cmu/segments.json has no cut for {', '.join(absent)}; {fix}"
+    return None
+
+
 def build(arm, only, keyframed=False):
     global RIG_ARM_CM
     rig = Rig(arm)
     RIG_ARM_CM = rig.len["upperarm_l"] + rig.len["lowerarm_l"]
-    if not keyframed and SEGMENTS_PATH.exists():
-        SEGMENTS.update(json.loads(SEGMENTS_PATH.read_text()))
-        for clip, cut in MOCAP_CLIPS:
-            if cut in SEGMENTS:
-                CLIPS[clip] = (lambda c=cut: mocap(c))
-                print(f"STRIKES {clip}: from motion capture ({SEGMENTS[cut]['meta']['take']})")
+    wanted = [(clip, cut) for clip, cut in MOCAP_CLIPS if not only or clip in only]
+    if not keyframed and wanted:
+        segments = json.loads(SEGMENTS_PATH.read_text()) if SEGMENTS_PATH.exists() else {}
+        problem = missing_capture(wanted, segments, SEGMENTS_PATH.exists())
+        if problem:
+            raise SystemExit(f"STRIKES: {problem}")
+        SEGMENTS.update(segments)
+        for clip, cut in wanted:
+            CLIPS[clip] = (lambda c=cut: mocap(c))
+            print(f"STRIKES {clip}: from motion capture ({SEGMENTS[cut]['meta']['take']})")
     arm.animation_data_create()
     meta = {}
     for name, make in CLIPS.items():

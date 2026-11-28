@@ -5,7 +5,10 @@ committed) and writes _scratch/cmu/segments.json: for each strike, the joints th
 30 fps, in Blender axes with the opponent along -Y (x: the fighter's left, z: up), in cm, unscaled.
 build_strikes.py adds their motion onto its own guard.
 
-    uv run --project tools --with numpy python Art/Characters/Base/Strikes/extract_mocap.py
+    uv run --project tools --with numpy python Art/Characters/Base/Strikes/extract_mocap.py [--fetch] [cut ...]
+
+--fetch first downloads the skeleton and take files the cuts need that are not in _scratch/cmu yet,
+from the CMU site only (decision 0023). Without it, a missing file stops the script with its name.
 
 The cuts (take, the 120 fps frame of the strike's full extension, the punching hand) were picked from
 an analysis of every punch in subjects 13 and 14: fast, alone or leading a combination, a straight
@@ -13,12 +16,14 @@ path for jab and cross, a wide one with the elbow up for the hooks.
 """
 import json
 import sys
+import urllib.request
 from pathlib import Path
 
 import numpy as np
 
 REPO = Path(__file__).resolve().parents[4]
 CMU = REPO / "_scratch" / "cmu"
+CMU_URL = "http://mocap.cs.cmu.edu/subjects"
 SCALE = 2.54 / 0.45     # ASF units to cm
 SRC_FPS, FPS = 120, 30
 
@@ -173,8 +178,44 @@ def cut(name, take, peak, hand, mirror):
     return {"meta": meta, "joints": out}
 
 
+def needed_files(names):
+    """The CMU files the named cuts read: each take's .amc and its subject's .asf."""
+    files = []
+    for n in names:
+        take = CUTS[n][0]
+        for f in (take.split("_")[0] + ".asf", take + ".amc"):
+            if f not in files:
+                files.append(f)
+    return files
+
+
+def fetch(files):
+    CMU.mkdir(parents=True, exist_ok=True)
+    for f in files:
+        dest = CMU / f
+        if dest.exists():
+            continue
+        url = f"{CMU_URL}/{f.split('_')[0].split('.')[0]}/{f}"
+        print("downloading", url)
+        tmp = dest.with_suffix(dest.suffix + ".part")
+        with urllib.request.urlopen(url, timeout=60) as r:
+            tmp.write_bytes(r.read())
+        tmp.replace(dest)
+
+
 def main():
-    names = sys.argv[1:] or list(CUTS)
+    args = sys.argv[1:]
+    names = [a for a in args if a != "--fetch"] or list(CUTS)
+    unknown = [n for n in names if n not in CUTS]
+    if unknown:
+        sys.exit(f"unknown cut(s): {', '.join(unknown)} (known: {', '.join(CUTS)})")
+    files = needed_files(names)
+    if "--fetch" in args:
+        fetch(files)
+    missing = [f for f in files if not (CMU / f).exists()]
+    if missing:
+        sys.exit(f"missing in {CMU}: {', '.join(missing)}; run again with --fetch to download them "
+                 "from mocap.cs.cmu.edu")
     out = {n: cut(n, *CUTS[n]) for n in names}
     (CMU / "segments.json").write_text(json.dumps(out))
     print("wrote", CMU / "segments.json")

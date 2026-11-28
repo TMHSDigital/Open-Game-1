@@ -26,6 +26,23 @@ def test_full_build_replaces_the_table():
     assert merge({"A_Old": {"frames": 1}}, {"A_Strike_Jab": {"frames": 20}}, None) == {"A_Strike_Jab": {"frames": 20}}
 
 
+WANTED = [("A_Strike_Jab", "jab"), ("A_Strike_Cross", "cross")]
+
+
+def test_captured_strikes_need_the_segments():
+    missing = helpers("missing_capture")["missing_capture"]
+    problem = missing(WANTED, {}, False)
+    assert "_scratch/cmu/segments.json is missing" in problem
+    assert "A_Strike_Jab, A_Strike_Cross" in problem
+    assert "--fetch" in problem and "--keyframed" in problem
+
+
+def test_captured_strikes_need_every_cut():
+    missing = helpers("missing_capture")["missing_capture"]
+    assert "A_Strike_Cross (cross)" in missing(WANTED, {"jab": {}}, True)
+    assert missing(WANTED, {"jab": {}, "cross": {}}, True) is None
+
+
 def test_only_build_keeps_the_other_clips():
     merge = helpers("merge_meta")["merge_meta"]
     previous = {
