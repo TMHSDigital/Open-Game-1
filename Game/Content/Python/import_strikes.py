@@ -8,7 +8,10 @@ clip's active frames, which CSStrikeMove.cpp carries as its defaults.
 
 Run headless:
     UnrealEditor-Cmd.exe Game/CombatSimulator.uproject -run=pythonscript -script=Game/Content/Python/import_strikes.py
-Safe to rerun: clips are reimported over the old ones.
+Safe to rerun: clips are reimported over the old ones. A clip whose AnimSequence already carries
+the keys_sha1 that strikes.json gives it (the StrikeKeysSha1 metadata tag, set on import) is
+skipped, so a rebuild that changed one clip rewrites one .uasset. To force an import, delete the
+AnimSequence first.
 """
 
 import json
@@ -18,6 +21,7 @@ import unreal
 
 DEST = "/Game/Characters/Base/Strikes"
 SKELETON = "/Game/Characters/Base/SK_BaseCharacter_Skeleton"
+KEYS_TAG = "StrikeKeysSha1"
 
 
 def log(msg):
@@ -59,11 +63,17 @@ def main():
     meta = json.load(open(os.path.join(folder, "strikes.json"), encoding="utf-8"))
     for name, info in meta.items():
         path = os.path.join(folder, name + ".fbx")
+        asset_path = DEST + "/" + name
+        keys = info.get("keys_sha1")
+        if keys and unreal.EditorAssetLibrary.does_asset_exist(asset_path):
+            current = unreal.load_asset(asset_path)
+            if unreal.EditorAssetLibrary.get_metadata_tag(current, KEYS_TAG) == keys:
+                log("%s: unchanged (keys %s), not reimported" % (name, keys[:12]))
+                continue
         with open(path, "rb") as f:
             if f.read(64).startswith(b"version https://git-lfs"):
                 raise RuntimeError(path + " is a Git LFS pointer; run git lfs pull")
         imported = import_clip(path, skeleton)
-        asset_path = DEST + "/" + name
         anim = unreal.load_asset(asset_path)
         if not isinstance(anim, unreal.AnimSequence):
             # Interchange names an animation-only import after the file's take; find it.
@@ -81,6 +91,8 @@ def main():
         log("%s: %.3f s (built %.3f s), skeleton %s" % (name, length, info["seconds"], anim.get_editor_property("skeleton").get_name()))
         if abs(length - info["seconds"]) > 0.05:
             raise RuntimeError("%s imported %.3f s long, built %.3f s" % (name, length, info["seconds"]))
+        if keys:
+            unreal.EditorAssetLibrary.set_metadata_tag(anim, KEYS_TAG, keys)
         unreal.EditorAssetLibrary.save_loaded_asset(anim)
     # Drop anything else the import left in the folder (a skeleton or mesh from the file).
     for p in unreal.EditorAssetLibrary.list_assets(DEST, recursive=False):

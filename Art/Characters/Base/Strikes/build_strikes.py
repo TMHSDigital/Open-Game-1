@@ -17,9 +17,15 @@ blend into each other and into the stance loop.
 Writes, per clip, an action A_<Name> in a copy of the character's .blend and an FBX through the
 export skill (--kind anim), into _scratch/strikes (or into this folder with --install), plus
 strikes.json with each clip's length and its active frames (when the fist or foot can land).
+
+An FBX is written only when its clip changed: strikes.json keeps a digest of each clip's keyed
+poses, the character's .blend and the export script (keys_sha1), and a clip with the same digest
+and its FBX in place is not exported again (FBX files differ byte for byte on every export).
+--export-all exports every clip anyway.
 """
 
 import argparse
+import hashlib
 import json
 import math
 import subprocess
@@ -52,6 +58,8 @@ def parse_args():
     p.add_argument("--install", action="store_true", help="write into Art/Characters/Base/Strikes")
     p.add_argument("--render", help="render preview frames of every clip into this folder")
     p.add_argument("--only", help="comma-separated clip names")
+    p.add_argument("--export-all", action="store_true",
+                   help="export every built clip, even those whose keys_sha1 did not change")
     p.add_argument("--keyframed", action="store_true",
                    help="build the strikes from the hand-set key poses even when motion capture cuts exist")
     return p.parse_args(argv)
@@ -660,6 +668,8 @@ def build(arm, only, keyframed=False):
             CLIPS[clip] = (lambda c=cut: mocap(c))
             print(f"STRIKES {clip}: from motion capture ({SEGMENTS[cut]['meta']['take']})")
     arm.animation_data_create()
+    source = hashlib.sha1(EXPORT_SCRIPT.read_bytes())
+    source.update(Path(bpy.data.filepath).read_bytes())
     meta = {}
     for name, make in CLIPS.items():
         if only and name not in only:
@@ -669,15 +679,18 @@ def build(arm, only, keyframed=False):
         action.use_fake_user = True
         arm.animation_data.action = action
         last = keys[-1][0]
+        digest = source.copy()
         for f in range(0, last + 1):
             rig.solve(pose_at(keys, f))
             rig.key(f)
+            digest.update(pose_text(rig.pb).encode())
         meta[name] = {
             "frames": last + 1, "seconds": round(last / FPS, 4),
             "active": None if active is None else {"start": round(active[0] / FPS, 4), "end": round(active[1] / FPS, 4)},
             "loop": active is None,
             "stride_cm_s": round(SHUFFLE_STRIDE * FPS / SHUFFLE_FRAMES, 2) if name in ("A_Stance_Shuffle", "A_Stance_ShuffleSide") else 0.0,
             "checks": checks(rig, name, keys, active),
+            "keys_sha1": digest.hexdigest(),
         }
         print(f"STRIKES {name}: {last + 1} frames, {meta[name]}")
     return meta
@@ -725,6 +738,19 @@ def export(blend_path, out_dir, names):
             raise RuntimeError(f"export of {name} failed")
 
 
+def pose_text(bones):
+    """The keyed values of one frame as text, rounded so float noise does not count as a change."""
+    def fmt(values):
+        return " ".join(f"{round(v, 5) + 0.0:.5f}" for v in values)
+    return "".join(f"{p.name} {fmt(p.location)} {fmt(p.rotation_quaternion)}\n" for p in bones)
+
+
+def changed_clips(previous, meta, have_fbx, export_all=False):
+    """The built clips whose FBX has to be written: new or changed keys_sha1, or no FBX yet."""
+    return [n for n in meta
+            if export_all or not have_fbx(n) or previous.get(n, {}).get("keys_sha1") != meta[n]["keys_sha1"]]
+
+
 def merge_meta(previous, meta, only):
     """The strikes.json to write. A build of every clip replaces it; an --only build updates just the
     clips it built, so the other clips keep their entries (active window, stride) and their order."""
@@ -756,9 +782,13 @@ def main():
     blend.parent.mkdir(parents=True, exist_ok=True)
     arm.animation_data.action = None
     bpy.ops.wm.save_as_mainfile(filepath=str(blend), copy=True)
-    export(blend, out_dir, list(meta))
     table = out_dir / "strikes.json"
-    previous = json.loads(table.read_text("utf-8")) if only and table.is_file() else {}
+    previous = json.loads(table.read_text("utf-8")) if table.is_file() else {}
+    todo = changed_clips(previous, meta, lambda n: (out_dir / f"{n}.fbx").is_file(), args.export_all)
+    for name in meta:
+        if name not in todo:
+            print(f"STRIKES {name}: unchanged, FBX not rewritten")
+    export(blend, out_dir, todo)
     table.write_text(json.dumps(merge_meta(previous, meta, only), indent=2) + "\n", encoding="utf-8")
     if args.render:
         render(arm, Path(args.render).resolve(), only)

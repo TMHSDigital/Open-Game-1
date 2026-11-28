@@ -5,7 +5,8 @@
     "active": null,
     "loop": true,
     "stride_cm_s": 0.0,
-    "checks": {}
+    "checks": {},
+    "keys_sha1": "9f69eaec41f5b33802b8fdad254f9ad932f34f63"
   },
   "A_Stance_ShuffleSide": {
     "frames": 13,
@@ -13,7 +14,8 @@
     "active": null,
     "loop": true,
     "stride_cm_s": 75.0,
-    "checks": {}
+    "checks": {},
+    "keys_sha1": "9e968c240d1c043aa935edbe78e793ae275710a6"
   },
   "A_Stance_Shuffle": {
     "frames": 13,
@@ -21,7 +23,8 @@
     "active": null,
     "loop": true,
     "stride_cm_s": 75.0,
-    "checks": {}
+    "checks": {},
+    "keys_sha1": "10c2a0c965a9ef87745cc6aaa08813e02b3d14db"
   },
   "A_Block_High": {
     "frames": 41,
@@ -29,7 +32,8 @@
     "active": null,
     "loop": true,
     "stride_cm_s": 0.0,
-    "checks": {}
+    "checks": {},
+    "keys_sha1": "62e0650799ca46db066022342f883113815e9c6b"
   },
   "A_Strike_Jab": {
     "frames": 17,
@@ -76,7 +80,8 @@
         12.0,
         112.3
       ]
-    }
+    },
+    "keys_sha1": "fc655690f6f85c10362ff8186a73b33dbd04ebe8"
   },
   "A_Strike_Cross": {
     "frames": 18,
@@ -123,7 +128,8 @@
         -42.6,
         138.7
       ]
-    }
+    },
+    "keys_sha1": "da4c22fd1b4f93efdea494e7e7805895c8269edf"
   },
   "A_Strike_HookLead": {
     "frames": 19,
@@ -170,7 +176,8 @@
         -6.5,
         123.7
       ]
-    }
+    },
+    "keys_sha1": "bc8812997ab91f51329e08e50b843649ca4431a9"
   },
   "A_Strike_HookRear": {
     "frames": 19,
@@ -217,7 +224,8 @@
         -49.8,
         151.7
       ]
-    }
+    },
+    "keys_sha1": "dc83745b0f73626205ff8d4ecdde909216852c8c"
   },
   "A_Strike_FrontKick": {
     "frames": 27,
@@ -264,6 +272,7 @@
         17.6,
         116.0
       ]
-    }
+    },
+    "keys_sha1": "99278884679cb7181d5f2588e02f9b6bee28637b"
   }
 }
