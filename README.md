@@ -45,7 +45,7 @@ It is an early prototype, made by one developer, and every design decision, work
 | **Engine** | Unreal Engine 5.8, C++ project in [`Game/`](Game/): a start plane, a movement gym and a capture stage |
 | **Latest block** | [Decision 0025](docs/decisions/0025-strikes-are-authored-motion-physics-only-for-the-hit-reactio.md): strikes are authored motion, physics only for the hit reaction |
 | **Steam** | Build 0.1.20 is live on the private development branch; build 0.1.13 is live on the default branch (promoted 2026-11-27); the game is not publicly available yet ([setup checklist](docs/steam/SETUP-CHECKLIST.md), [build history](https://tmhsdigital.github.io/Open-Game-1/builds.html)) |
-| **Latest devlog** | [Motion-captured jab and cross, and boxes that are shoved, not thrown](docs/devlog/2026-11-28-01-fix-the-flaky-gym-box-check-78-then-refi.md) |
+| **Latest devlog** | [A reticle and new settings, current screenshots, and 0.1.20 on default](docs/devlog/2026-11-28-02-ux-and-quality-of-life-pass-reticle-with.md) |
 
 ## In the build
 
