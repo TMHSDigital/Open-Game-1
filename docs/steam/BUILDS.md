@@ -31,4 +31,5 @@ Do not edit rows by hand unless Steam and the ledger disagree and you are fixing
 | 0.1.19 | 26995299 | 0c606cac2e081c46911c368734897a097a1ffc3f | 2026-11-28T14:35:14Z | 2026-11-28T14:35:14Z | 2026-11-28T15:21:29Z |  |  |  |
 | 0.1.20 | 26995880 | 828fb7cfb5bcff14f9c8f67892c7d03561b8e7a1 | 2026-11-28T15:21:29Z | 2026-11-28T15:21:29Z | 2026-11-28T18:58:41Z | 2026-11-28T15:30:48Z |  |  |
 | 0.1.21 | 26998765 | fce1b19d96a49da65dade952e132bdd19731b47f | 2026-11-28T18:58:41Z | 2026-11-28T18:58:41Z | 2026-11-28T20:10:12Z |  |  | Two guards (high and body, decision 0026), Escape in a number box cancels the edit, point-blank ball hits |
-| 0.1.22 | 26999733 | e4c997763f546841ba78bd10f7aeba4fca5a57dd | 2026-11-28T20:10:12Z | 2026-11-28T20:10:12Z |  |  |  | The opponent kicks a crouched player and finds crouched targets; lighter staggers and ragdolls |
+| 0.1.22 | 26999733 | e4c997763f546841ba78bd10f7aeba4fca5a57dd | 2026-11-28T20:10:12Z | 2026-11-28T20:10:12Z | 2026-11-28T22:38:35Z |  |  | The opponent kicks a crouched player and finds crouched targets; lighter staggers and ragdolls |
+| 0.1.23 | 27001600 | 4401201f6407cc9298b3254bb8ec6c898b15eff3 | 2026-11-28T22:38:35Z | 2026-11-28T22:38:35Z |  |  |  | Bruising: body parts darken toward red, then purple, as hits land (decision 0027); Show bruises setting |
