@@ -13,7 +13,7 @@ clip: null
 
 ## Narrative
 
-<!-- narrative -->
+CI on main is green again after ten red pushes (#86). The last cause was ruff's B023 in the strike builder: a nested helper in the motion capture path read two loop variables by closure. They are now bound as default arguments. A full scratch build of the strikes gives a table identical to the committed one, keyed-pose digests included, so no clip changed. The other cause, the README Steam sentence, was fixed in the previous session. No game behaviour changed, so there was no development upload. Next: the high guard decision (#80).
 
 ## Changes
 
