@@ -45,7 +45,7 @@ It is an early prototype, made by one developer, and every design decision, work
 | **Engine** | Unreal Engine 5.8, C++ project in [`Game/`](Game/): a start plane, a movement gym and a capture stage |
 | **Latest block** | [Decision 0026](docs/decisions/0026-two-guards-high-and-body-each-blocking-its-own-height.md): two guards, high and body, each blocking its own height |
 | **Steam** | Build 0.1.22 is live on the private development branch; the default branch has 0.1.20 (promoted 2026-11-28); the game is not publicly available yet ([setup checklist](docs/steam/SETUP-CHECKLIST.md), [build history](https://tmhsdigital.github.io/Open-Game-1/builds.html)) |
-| **Latest devlog** | [Two guards, and a pass over the open issues](docs/devlog/2026-11-28-05-work-through-open-github-issues-80-guard.md) |
+| **Latest devlog** | [Crouching no longer dodges everything; a 30-fighter cost measure](docs/devlog/2026-11-28-06-continue-the-open-issues-strikes-against.md) |
 
 ## In the build
 
