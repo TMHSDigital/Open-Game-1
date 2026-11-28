@@ -78,14 +78,6 @@ function Assert-Camera($Cam) {
     }
 }
 
-# PNG width and height from the IHDR chunk (big-endian at bytes 16..23).
-function Get-PngSize([string]$Path) {
-    $b = [IO.File]::ReadAllBytes($Path)
-    $w = ([int]$b[16] -shl 24) -bor ([int]$b[17] -shl 16) -bor ([int]$b[18] -shl 8) -bor [int]$b[19]
-    $h = ([int]$b[20] -shl 24) -bor ([int]$b[21] -shl 16) -bor ([int]$b[22] -shl 8) -bor [int]$b[23]
-    , @($w, $h)
-}
-
 function Invoke-CaptureRun([string]$Map, [hashtable]$Job, [string]$RunDir, [string]$RunName) {
     New-Item -ItemType Directory -Force -Path $RunDir | Out-Null
     $jobPath = Join-Path $RunDir 'job.json'

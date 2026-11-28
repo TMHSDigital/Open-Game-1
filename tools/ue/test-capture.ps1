@@ -14,19 +14,11 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+. "$PSScriptRoot\env.ps1"  # $RepoRoot, Get-PngSize
 $failures = 0
 function Check([string]$Name, [bool]$Ok, [string]$Detail = '') {
     if ($Ok) { Write-Host "ok   $Name" }
     else { Write-Host "FAIL $Name $Detail"; $script:failures++ }
-}
-
-# PNG width and height from the IHDR chunk (big-endian at bytes 16..23), without any image library.
-function Get-PngSize([string]$Path) {
-    $bytes = [IO.File]::ReadAllBytes($Path)
-    $w = ([int]$bytes[16] -shl 24) -bor ([int]$bytes[17] -shl 16) -bor ([int]$bytes[18] -shl 8) -bor [int]$bytes[19]
-    $h = ([int]$bytes[20] -shl 24) -bor ([int]$bytes[21] -shl 16) -bor ([int]$bytes[22] -shl 8) -bor [int]$bytes[23]
-    , @($w, $h)
 }
 
 try {

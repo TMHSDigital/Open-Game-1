@@ -5,23 +5,14 @@ static meshes come from a metre scene (Unit Scale 1.0), skeletal meshes from a c
 Runs headless Blender through tools/blender/run.ps1 with --check-only; skips without Blender.
 """
 
-import os
-import shutil
 import subprocess
-from pathlib import Path
 
 import pytest
+from conftest import PWSH, ROOT, RUN_PS1, needs_blender
 
-ROOT = Path(__file__).resolve().parents[2]
-RUN_PS1 = ROOT / "tools" / "blender" / "run.ps1"
 PRESET = ROOT / ".claude" / "skills" / "blender-to-unreal-export" / "export_unreal_fbx.py"
-BLENDER = Path(os.environ.get(
-    "BLENDER_PATH", r"C:\Program Files\Blender Foundation\Blender 5.1\blender.exe"))
-PWSH = shutil.which("pwsh")
 
-pytestmark = [pytest.mark.slow, pytest.mark.skipif(
-    os.name != "nt" or PWSH is None or not BLENDER.exists(),
-    reason="needs Windows, pwsh and Blender 5.1 (set BLENDER_PATH); skipped on CI without Blender")]
+pytestmark = [pytest.mark.slow, needs_blender]
 
 MAKE_SCENE = '''
 import sys, bpy

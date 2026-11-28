@@ -443,11 +443,11 @@ function Invoke-Upload {
             if ($local -ne $remote) { 'local main is behind origin/main. Pull first, so the gates run on the tree that gets released.' }
         } -WarnOnly:$gitWarnOnly
     }
-    Invoke-Gate 4 'UE 5.8.x' {
+    Invoke-Gate 4 "UE $RequiredUeVersion.x" {
         $bv = Join-Path $UeRoot 'Engine\Build\Build.version'
         if (-not (Test-Path -LiteralPath $bv)) { return "no Engine\Build\Build.version under $UeRoot (set UE_ROOT)." }
         $v = Get-Content -LiteralPath $bv -Raw | ConvertFrom-Json
-        if ($v.MajorVersion -ne 5 -or $v.MinorVersion -ne 8) { "engine at $UeRoot is $($v.MajorVersion).$($v.MinorVersion).$($v.PatchVersion); need 5.8.x." }
+        if ("$($v.MajorVersion).$($v.MinorVersion)" -ne $RequiredUeVersion) { "engine at $UeRoot is $($v.MajorVersion).$($v.MinorVersion).$($v.PatchVersion); need $RequiredUeVersion.x." }
     }
     $script:currentVersion = $null; $script:nextVersion = $null
     Invoke-Gate 5 'version not in ledger' {

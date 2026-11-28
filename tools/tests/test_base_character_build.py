@@ -8,25 +8,14 @@ Skips when Blender or pwsh is not available (for example CI on Linux).
 """
 
 import json
-import os
-import shutil
 import subprocess
-from pathlib import Path
 
 import pytest
+from conftest import PWSH, ROOT, RUN_PS1, needs_blender
 
-ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "Art" / "Characters" / "Base" / "build_base_character.py"
-RUN_PS1 = ROOT / "tools" / "blender" / "run.ps1"
-BLENDER = Path(os.environ.get(
-    "BLENDER_PATH", r"C:\Program Files\Blender Foundation\Blender 5.1\blender.exe"))
-PWSH = shutil.which("pwsh")
 
 pytestmark = pytest.mark.slow
-
-needs_blender = pytest.mark.skipif(
-    os.name != "nt" or PWSH is None or not BLENDER.exists(),
-    reason="needs Windows, pwsh and Blender 5.1 (set BLENDER_PATH); skipped on CI without Blender")
 
 
 @pytest.fixture(scope="module")

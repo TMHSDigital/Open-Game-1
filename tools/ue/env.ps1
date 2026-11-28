@@ -11,6 +11,8 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+# The engine version the project needs (release.ps1 gate 4 checks it).
+$RequiredUeVersion = '5.8'
 $DefaultUeRoot     = 'E:\UE_5.8'
 $DefaultPackageDir = 'E:\CombatSimulatorBuilds\Windows'
 
@@ -59,6 +61,14 @@ function Get-UeVersion {
     if (-not (Test-Path -LiteralPath $buildVersion)) { return 'unknown' }
     $v = Get-Content -LiteralPath $buildVersion -Raw | ConvertFrom-Json
     "$($v.MajorVersion).$($v.MinorVersion).$($v.PatchVersion)-$($v.Changelist)"
+}
+
+# PNG width and height from the IHDR chunk (big-endian at bytes 16..23), without any image library.
+function Get-PngSize([string]$Path) {
+    $b = [IO.File]::ReadAllBytes($Path)
+    $w = ([int]$b[16] -shl 24) -bor ([int]$b[17] -shl 16) -bor ([int]$b[18] -shl 8) -bor [int]$b[19]
+    $h = ([int]$b[20] -shl 24) -bor ([int]$b[21] -shl 16) -bor ([int]$b[22] -shl 8) -bor [int]$b[23]
+    , @($w, $h)
 }
 
 function Assert-PathExists {
