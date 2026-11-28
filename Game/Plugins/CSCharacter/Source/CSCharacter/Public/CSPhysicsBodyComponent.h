@@ -321,6 +321,8 @@ private:
 	void EnterNormal();
 	/** Writes the motor strengths of every simulated body from the tuning and the hit weights. */
 	void ApplyMotors();
+	/** Writes the motor of one simulated body (Normal strengths, blended toward the hit profile by its hit age). */
+	void ApplyMotorTo(FName Name);
 	/** Normal motor data for a body (NormalProfile, scaled for limb chains). */
 	FPhysicalAnimationData NormalDataFor(FName Bone) const;
 	bool IsInChain(FName Bone, FName Root) const;
@@ -387,6 +389,12 @@ public:
 	 */
 	void NoteNearbyVelocity(UPrimitiveComponent* Component, const FVector& Velocity);
 
+#if !UE_BUILD_SHIPPING
+	/** Time spent in TickComponent by every physics body, seconds, and the ticks counted (issue #49's measurement). */
+	static double TickSecondsTotal;
+	static int64 TickCountTotal;
+#endif
+
 	/** The velocity remembered for Component from the latest sample or note; false when there is none. */
 	bool FindTrackedVelocity(const UPrimitiveComponent* Component, FVector& OutVelocity) const;
 private:
@@ -423,6 +431,11 @@ private:
 	 */
 	FVector LastClearStand = FVector::ZeroVector;
 	bool bHasClearStand = false;
+	/** Where and when FollowPelvis last looked for a clear stand (cleared on entering Ragdoll). */
+	FVector ClearStandTryAt = FVector::ZeroVector;
+	double ClearStandTryTime = 0.0;
+	bool bHasClearStandTry = false;
+	static constexpr double ClearStandInterval = 0.2;
 	/** Each body's own damping, restored after the ragdoll (Body->Bodies order). */
 	TArray<FVector2f> BaseDamping;
 	/** Friction override for the ragdoll bodies (RagdollFriction), made on first use. */

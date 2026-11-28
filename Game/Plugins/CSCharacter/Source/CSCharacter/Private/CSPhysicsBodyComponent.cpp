@@ -13,6 +13,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
+#include "Misc/ScopeExit.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/BodySetup.h"
@@ -280,29 +281,33 @@ FPhysicalAnimationData UCSPhysicsBodyComponent::NormalDataFor(FName Bone) const
 	return T.NormalProfile;
 }
 
-void UCSPhysicsBodyComponent::ApplyMotors()
+void UCSPhysicsBodyComponent::ApplyMotorTo(FName Name)
 {
 	const UCSMovementTuning& T = GetTuning();
+	const bool bExtra = ExtraSimulatedRoots.ContainsByPredicate([this, Name](FName Root) { return IsInChain(Name, Root); });
+	if (Name == NAME_None || (!IsInChain(Name, SimulatedRootBone) && !bExtra))
+	{
+		return;
+	}
+	// A limb simulated for a move (a kicking leg) is held only loosely to its pose, at the hit
+	// profile: the move steers it, and Normal-strength motors would hold the foot to the floor.
+	FPhysicalAnimationData Data = bExtra && !IsInChain(Name, SimulatedRootBone) ? T.HitProfile : NormalDataFor(Name);
+	if (const float* Age = HitAges.Find(Name))
+	{
+		Data = Blend(Data, T.HitProfile, HitWeight(*Age, T));
+	}
+	PhysicalAnimation->ApplyPhysicalAnimationSettings(Name, Data);
+}
+
+void UCSPhysicsBodyComponent::ApplyMotors()
+{
 	if (!PhysicalAnimation || !Body)
 	{
 		return;
 	}
 	for (const FBodyInstance* B : Body->Bodies)
 	{
-		const FName Name = BodyName(B);
-		const bool bExtra = ExtraSimulatedRoots.ContainsByPredicate([this, Name](FName Root) { return IsInChain(Name, Root); });
-		if (Name == NAME_None || (!IsInChain(Name, SimulatedRootBone) && !bExtra))
-		{
-			continue;
-		}
-		// A limb simulated for a move (a kicking leg) is held only loosely to its pose, at the hit
-		// profile: the move steers it, and Normal-strength motors would hold the foot to the floor.
-		FPhysicalAnimationData Data = bExtra && !IsInChain(Name, SimulatedRootBone) ? T.HitProfile : NormalDataFor(Name);
-		if (const float* Age = HitAges.Find(Name))
-		{
-			Data = Blend(Data, T.HitProfile, HitWeight(*Age, T));
-		}
-		PhysicalAnimation->ApplyPhysicalAnimationSettings(Name, Data);
+		ApplyMotorTo(BodyName(B));
 	}
 }
 
@@ -491,6 +496,7 @@ void UCSPhysicsBodyComponent::EnterRagdoll()
 		CapsuleCollision = Capsule ? Capsule->GetCollisionEnabled() : ECollisionEnabled::QueryAndPhysics;
 		// Where the character stood is the first fallback spot for the recovery.
 		bHasClearStand = Move && Move->IsMovingOnGround() && Move->CurrentFloor.IsWalkableFloor();
+		bHasClearStandTry = false;
 		LastClearStand = Character ? Character->GetActorLocation() : FVector::ZeroVector;
 	}
 
@@ -624,8 +630,21 @@ void UCSPhysicsBodyComponent::ToggleRagdoll()
 	}
 }
 
+#if !UE_BUILD_SHIPPING
+double UCSPhysicsBodyComponent::TickSecondsTotal = 0.0;
+int64 UCSPhysicsBodyComponent::TickCountTotal = 0;
+#endif
+
 void UCSPhysicsBodyComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
+#if !UE_BUILD_SHIPPING
+	const double TickStart = FPlatformTime::Seconds();
+	ON_SCOPE_EXIT
+	{
+		TickSecondsTotal += FPlatformTime::Seconds() - TickStart;
+		++TickCountTotal;
+	};
+#endif
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	if (bStartPending)
 	{
@@ -681,8 +700,17 @@ void UCSPhysicsBodyComponent::TickHit(float DeltaTime)
 	{
 		Pair.Value += DeltaTime;
 	}
-	// Written with this frame's weights; a finished chain gets its Normal strengths here.
-	ApplyMotors();
+	// Only the struck bodies, with this frame's weights; a finished chain gets its Normal strengths
+	// here (its weight is 0 at the end). The others keep what they have: each write wakes every body
+	// (UPhysicalAnimationComponent::UpdatePhysicsEngine), so all of them every frame cost 10 x 17
+	// wake calls per staggered character (issue #49). A tuning change or a new hit rewrites them all.
+	if (PhysicalAnimation && Body)
+	{
+		for (const TPair<FName, float>& Pair : HitAges)
+		{
+			ApplyMotorTo(Pair.Key);
+		}
+	}
 	const float Done = T.HitHoldSeconds + T.HitRecoverSeconds;
 	for (auto It = HitAges.CreateIterator(); It; ++It)
 	{
@@ -727,12 +755,22 @@ void UCSPhysicsBodyComponent::FollowPelvis()
 	// No teleport: the simulated bodies are in world space and stay where physics put them.
 	Character->SetActorLocation(Target, false, nullptr, ETeleportType::None);
 
-	// Remember the last spot passed where the capsule could stand (the recovery's fallback).
-	FVector Clear;
-	if (TryStandAt(At, At.Z, Clear))
+	// Remember the last spot passed where the capsule could stand (the recovery's fallback). Two
+	// capsule queries, so at most every ClearStandInterval and only once the pelvis has moved a
+	// capsule radius from the last spot tried: a body lying still does not ask again (issue #49).
+	const double Now = GetWorld()->GetTimeSeconds();
+	const float Radius = Character->GetCapsuleComponent()->GetScaledCapsuleRadius();
+	if (!bHasClearStandTry || (Now - ClearStandTryTime >= ClearStandInterval && FVector::DistSquared(At, ClearStandTryAt) > FMath::Square(Radius)))
 	{
-		LastClearStand = Clear;
-		bHasClearStand = true;
+		bHasClearStandTry = true;
+		ClearStandTryTime = Now;
+		ClearStandTryAt = At;
+		FVector Clear;
+		if (TryStandAt(At, At.Z, Clear))
+		{
+			LastClearStand = Clear;
+			bHasClearStand = true;
+		}
 	}
 }
 
