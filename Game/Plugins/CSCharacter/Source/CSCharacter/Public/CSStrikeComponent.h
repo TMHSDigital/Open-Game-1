@@ -180,7 +180,11 @@ public:
 	 */
 	FVector GetAimPointOn(const ACSCharacter& Victim) const;
 
-	/** A character whose chest is higher or lower than this, cm, is on another floor and not a target. */
+	/**
+	 * A character whose feet (the bottom of its capsule) are higher or lower than this, cm, is on
+	 * another floor and not a target. The feet, not the chest: a crouched target is on the same floor
+	 * (issue #88).
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CS|Strike", meta = (ClampMin = "0", Units = "cm"))
 	float MaxTargetHeightDifference = 60.f;
 

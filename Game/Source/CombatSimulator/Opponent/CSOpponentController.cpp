@@ -15,6 +15,7 @@ ACSOpponentController::ACSOpponentController()
 	// The control rotation turns toward the focal point; the body follows it through the combat stance.
 	bSetControlRotationFromPawnOrientation = false;
 	Pattern = DefaultPattern();
+	LowAttack.Moves = {ECSStrikeMove::Kick};
 }
 
 TArray<FCSOpponentAttack> ACSOpponentController::DefaultPattern()
@@ -29,10 +30,23 @@ TArray<FCSOpponentAttack> ACSOpponentController::DefaultPattern()
 	return {Of({M::Jab}), Of({M::Jab, M::Straight}), Of({M::HookRight}), Of({M::Kick}), Of({M::Jab, M::HookLeft})};
 }
 
-const FCSOpponentAttack& ACSOpponentController::NextAttack() const
+const FCSOpponentAttack& ACSOpponentController::ChooseAttack(const TArray<FCSOpponentAttack>& InPattern, int32 Index,
+	const FCSOpponentAttack& InLowAttack, bool bTargetCrouched, bool& bOutFromPattern)
 {
 	static const FCSOpponentAttack Jab = []() { FCSOpponentAttack A; A.Moves = {ECSStrikeMove::Jab}; return A; }();
-	return Pattern.IsEmpty() || Pattern[PatternIndex % Pattern.Num()].Moves.IsEmpty() ? Jab : Pattern[PatternIndex % Pattern.Num()];
+	if (bTargetCrouched && !InLowAttack.Moves.IsEmpty())
+	{
+		bOutFromPattern = false;
+		return InLowAttack;
+	}
+	bOutFromPattern = true;
+	const int32 At = InPattern.IsEmpty() ? 0 : ((Index % InPattern.Num()) + InPattern.Num()) % InPattern.Num();
+	return InPattern.IsEmpty() || InPattern[At].Moves.IsEmpty() ? Jab : InPattern[At];
+}
+
+const FCSOpponentAttack& ACSOpponentController::NextAttack(const ACSCharacter* Target, bool& bOutFromPattern) const
+{
+	return ChooseAttack(Pattern, PatternIndex, LowAttack, Target && Target->bIsCrouched, bOutFromPattern);
 }
 
 void ACSOpponentController::OnPossess(APawn* InPawn)
@@ -192,7 +206,8 @@ void ACSOpponentController::Tick(float DeltaSeconds)
 		[[fallthrough]];
 	case ECSOpponentState::Close:
 	{
-		const FCSOpponentAttack& Next = NextAttack();
+		bool bFromPattern = true;
+		const FCSOpponentAttack& Next = NextAttack(Target, bFromPattern);
 		const float Reach = AttackDistance + (Next.Moves[0] == ECSStrikeMove::Kick ? KickExtraDistance : 0.f);
 		if (Distance > Reach)
 		{
@@ -215,7 +230,10 @@ void ACSOpponentController::Tick(float DeltaSeconds)
 		}
 		Attack = Next;
 		MoveIndex = 0;
-		++PatternIndex;
+		if (bFromPattern)
+		{
+			++PatternIndex;
+		}
 		Enter(ECSOpponentState::Attack);
 		Punch(*Self);
 		break;

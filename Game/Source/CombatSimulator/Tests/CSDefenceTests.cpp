@@ -85,6 +85,22 @@ bool FCSDefenceRulesTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("At the falloff and past it, the far share"), UCSGuardComponent::OffHeightShare(80.f, 0.7f, 0.25f, 35.f), 0.25f, 1.e-4f);
 	TestEqual(TEXT("No falloff: the far share at once"), UCSGuardComponent::OffHeightShare(1.f, 0.7f, 0.25f, 0.f), 0.25f, 1.e-4f);
 
+	// Against a crouched target it kicks, and the pattern waits (issue #88).
+	{
+		const TArray<FCSOpponentAttack> Pattern = ACSOpponentController::DefaultPattern();
+		FCSOpponentAttack Low;
+		Low.Moves = {ECSStrikeMove::Kick};
+		bool bFromPattern = false;
+		const FCSOpponentAttack& Standing = ACSOpponentController::ChooseAttack(Pattern, 1, Low, false, bFromPattern);
+		TestTrue(TEXT("Standing: the pattern's attack"), bFromPattern && Standing.Moves == Pattern[1].Moves);
+		const FCSOpponentAttack& Crouched = ACSOpponentController::ChooseAttack(Pattern, 1, Low, true, bFromPattern);
+		TestTrue(TEXT("Crouched: a kick, not from the pattern"), !bFromPattern && Crouched.Moves.Num() == 1 && Crouched.Moves[0] == ECSStrikeMove::Kick);
+		const FCSOpponentAttack& NoLow = ACSOpponentController::ChooseAttack(Pattern, 7, FCSOpponentAttack(), true, bFromPattern);
+		TestTrue(TEXT("No low attack set: the pattern, wrapped round"), bFromPattern && NoLow.Moves == Pattern[7 % Pattern.Num()].Moves);
+		const FCSOpponentAttack& Empty = ACSOpponentController::ChooseAttack({}, 3, FCSOpponentAttack(), false, bFromPattern);
+		TestTrue(TEXT("An empty pattern: a jab"), Empty.Moves.Num() == 1 && Empty.Moves[0] == ECSStrikeMove::Jab);
+	}
+
 	// The run setup: whether the dummies fight back, and their wind-up.
 	FCSRunSetup Setup;
 	TestEqual(TEXT("Dummies stand still by default"), Setup.Opponents, ECSRunOpponents::StandStill);
@@ -330,6 +346,10 @@ bool FCSDefenceFightScenarioTest::RunTest(const FString& Parameters)
 		// Under the high guard's height a strike lands, reduced (decision 0026): none gets past it untouched.
 		const float UnderGuard = FCString::Atof(*Field(TEXT("the player holds the block"), TEXT("under the guard")));
 		TestTrue(TEXT("Blocking: every strike that landed went under the guard"), float(CountBefore(Block, TEXT("landed"))) <= UnderGuard);
+		// Crouched behind the body guard, it kicks: a crouch is no longer a free dodge (issue #88).
+		const FString Crouched = Field(TEXT("the player holds the body guard, crouched"), TEXT("their punches"));
+		AddInfo(TEXT("Crouched: ") + Crouched);
+		TestTrue(TEXT("Crouched: its strikes reached the player (landed or blocked)"), CountBefore(Crouched, TEXT("landed")) + CountBefore(Crouched, TEXT("blocked")) >= 1);
 		const FString Dodge = Field(TEXT("the player dodges back on the tell"), TEXT("their punches"));
 		TestTrue(TEXT("Dodging: the player dodged"), FCString::Atoi(*Field(TEXT("the player dodges back on the tell"), TEXT("dodges"))) >= 1);
 		TestTrue(TEXT("Dodging: at least one of its punches missed"), CountBefore(Dodge, TEXT("missed")) >= 1);

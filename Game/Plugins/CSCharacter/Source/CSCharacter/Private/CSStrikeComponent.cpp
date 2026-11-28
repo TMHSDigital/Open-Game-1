@@ -363,7 +363,9 @@ ACSCharacter* UCSStrikeComponent::FindTarget() const
 		}
 		// On another floor (a ledge above or below): not a target, or the step in would take the
 		// attacker off an edge or into a wall.
-		if (FMath::Abs(Chest.Z - From.Z) > MaxTargetHeightDifference)
+		const double OwnFeet = Self->GetActorLocation().Z - Self->GetSimpleCollisionHalfHeight();
+		const double TheirFeet = Other->GetActorLocation().Z - Other->GetSimpleCollisionHalfHeight();
+		if (FMath::Abs(TheirFeet - OwnFeet) > MaxTargetHeightDifference)
 		{
 			continue;
 		}

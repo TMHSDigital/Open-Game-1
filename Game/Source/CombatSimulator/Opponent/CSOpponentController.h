@@ -53,6 +53,10 @@ enum class ECSOpponentState : uint8
  * makes it easier or harder. It never hits a target that is down (Wait), and stops while it is
  * itself staggered or down (Hurt).
  *
+ * Against a crouched target it kicks instead of the pattern's attack (LowAttack, issue #88): its
+ * punches are authored at a standing target's height and pass over a crouched one, so without this a
+ * crouch would be a free dodge. The pattern does not advance for those kicks.
+ *
  * It faces its target through the combat stance like the player: the focal point is the target's
  * upper chest, so the control rotation, the body's facing and the punch's aim all follow it.
  *
@@ -85,6 +89,18 @@ public:
 
 	/** The pattern every opponent starts with: a jab, a one-two, a right hook, a kick, a jab and a left hook. */
 	static TArray<FCSOpponentAttack> DefaultPattern();
+
+	/** What it throws at a crouched target instead of the pattern: a kick. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CS|Opponent")
+	FCSOpponentAttack LowAttack;
+
+	/**
+	 * The attack to throw: LowAttack against a crouched target (when it has moves), else the
+	 * pattern's attack at Index (a jab when the pattern or that attack is empty). bOutFromPattern
+	 * says whether it came from the pattern, which then moves on.
+	 */
+	static const FCSOpponentAttack& ChooseAttack(const TArray<FCSOpponentAttack>& InPattern, int32 Index, const FCSOpponentAttack& InLowAttack,
+		bool bTargetCrouched, bool& bOutFromPattern);
 
 	/** Closer than this (centre to centre, seen from above) it starts an attack, cm. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CS|Opponent", meta = (Units = "cm"))
@@ -133,8 +149,8 @@ private:
 	void MoveAlong(ACSCharacter& Self, const FVector& Direction) const;
 	/** Throws the attack's next strike; false when there is none left or it would not start. */
 	bool Punch(ACSCharacter& Self);
-	/** The attack the pattern is on. */
-	const FCSOpponentAttack& NextAttack() const;
+	/** The attack to throw next at Target (ChooseAttack); bOutFromPattern as there. */
+	const FCSOpponentAttack& NextAttack(const ACSCharacter* Target, bool& bOutFromPattern) const;
 
 	ECSOpponentState OpponentState = ECSOpponentState::Idle;
 	float StateSeconds = 0.f;

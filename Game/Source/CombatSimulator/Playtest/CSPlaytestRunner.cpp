@@ -514,10 +514,15 @@ namespace CSPlaytestScenarios
 		int32 Theirs = 0, TheirsLanded = 0, TheirsBlocked = 0, Mine = 0, MineLanded = 0, Dodges = 0;
 		/** The player's guard count of hits it took a share of at the height it does not cover. */
 		int32 UnderGuard = 0;
+		/** Their strikes' closest approach to the player's chest, cm, and the strike point's height then over the player's pelvis. */
+		float Closest = TNumericLimits<float>::Max();
+		float ClosestAbovePelvis = 0.f;
 		/** The player's lowest stamina share during the step: a guard that ran dry lets punches through. */
 		float LowestStamina = 1.f;
 		void Take(const FCSRunStats& S)
 		{
+			Closest = TNumericLimits<float>::Max();
+			ClosestAbovePelvis = 0.f;
 			LowestStamina = 1.f;
 			Theirs = S.OpponentPunches;
 			TheirsLanded = S.OpponentPunchesLanded;
@@ -585,6 +590,16 @@ namespace CSPlaytestScenarios
 			}
 			C.AimAtDummy();
 			const UCSStrikeComponent* Theirs = Target->GetStrike();
+			if (Theirs && Theirs->GetPhase() == ECSStrikePhase::Strike && Self->GetMesh())
+			{
+				const FVector Fist = Theirs->GetFistLocation();
+				const float Gap = float(FVector::Dist(Fist, Self->GetMesh()->GetSocketLocation(TEXT("spine_03"))));
+				if (Gap < Before->Closest)
+				{
+					Before->Closest = Gap;
+					Before->ClosestAbovePelvis = float(Fist.Z - Self->GetMesh()->GetSocketLocation(TEXT("pelvis")).Z);
+				}
+			}
 			switch (Defend)
 			{
 			case EDefend::Block:
@@ -643,6 +658,11 @@ namespace CSPlaytestScenarios
 			if (Defend == EDefend::Block || Defend == EDefend::BlockBody)
 			{
 				C.Note(TEXT("under the guard"), float(UnderGuard));
+			}
+			if (Before->Closest < TNumericLimits<float>::Max())
+			{
+				C.Note(TEXT("their closest strike to the chest cm"), Before->Closest);
+				C.Note(TEXT("its height over the pelvis cm"), Before->ClosestAbovePelvis);
 			}
 			if (Defend == EDefend::Dodge && bHasStamina)
 			{
@@ -866,7 +886,7 @@ namespace CSPlaytestScenarios
 		Steps.Add(SetUpRun(1, 350.f, true, 0.7f));
 		Steps.Add(Fight(TEXT("it closes in and punches; the player stands"), 8.f, EDefend::Stand));
 		Steps.Add(Fight(TEXT("the player holds the block"), 8.f, EDefend::Block));
-		// Notes only: crouched, its strikes mostly pass over (they are not steered down to a crouched target).
+		// Crouched: it kicks instead of punching over the player (issue #88).
 		Steps.Add(Fight(TEXT("the player holds the body guard, crouched"), 8.f, EDefend::BlockBody));
 		Steps.Add(Fight(TEXT("the player dodges back on the tell"), 8.f, EDefend::Dodge));
 		Steps.Add(Fight(TEXT("block, and punch back while it recovers"), 10.f, EDefend::Trade));
