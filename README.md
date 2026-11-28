@@ -4,9 +4,9 @@
 
 **A combat sandbox where the fight is physics. Built in public with Unreal Engine 5.8, for Steam.**
 
-<img src="site/static/img/fight-kick-wide.webp" width="760" alt="A white faceless fighter lands a front kick on an orange dummy, which staggers; a yellow mark reads 393 stagger." />
+<img src="site/static/img/fight-kick-wide.webp" width="760" alt="A pale fighter lands a front kick on an orange opponent, which flashes red and doubles over; a yellow mark reads 339 stagger." />
 
-<sub>A front kick in the current build, from a recorded play-test: 393 cm/s into the dummy's thigh, a stagger.</sub>
+<sub>A front kick in the current build, from a recorded play-test: 339 cm/s into the opponent's midsection, a stagger.</sub>
 
 <br /><br />
 
@@ -24,16 +24,16 @@
 
 A strike here is an authored jab, cross, hook or kick, and the body it lands on reacts through the physics engine: the hit is the momentum the strike carries, and it staggers or knocks a body down by the same rules as a thrown ball or a fall (decision 0025). Two realistic, unclothed figures on a grey grid plane fight it out: one is you, the other a dummy that stands still or fights back.
 
-It is an early prototype, made by one developer, and every design decision, work session and Steam build is recorded in this repository as it happens. There is no art yet, and the animation is stand-in clips with the rest done in code.
+It is an early prototype, made by one developer, and every design decision, work session and Steam build is recorded in this repository as it happens. The art direction is realistic (decision 0021): the fighters are realistic human bodies, the jab and the cross are motion-captured, and the other strikes are keyframed by script. There is no skin, hair or arena yet, and walking and running still use stand-in clips.
 
 <table>
 <tr>
-<td width="50%"><img src="site/static/img/fight-straight.webp" alt="A straight punch lands on the dummy's chest; the dummy flashes red and a yellow mark shows the hit." /></td>
-<td width="50%"><img src="site/static/img/fight-block.webp" alt="The dummy punches into the fighter's raised guard; a blue mark reads 51 blocked." /></td>
+<td width="50%"><img src="site/static/img/fight-straight.webp" alt="The pale fighter's motion-captured cross lands on the orange opponent's face; a yellow mark reads 171 stagger." /></td>
+<td width="50%"><img src="site/static/img/fight-taken.webp" alt="The orange opponent's punch lands on the fighter, who flashes red; a red mark reads 80 stagger, and a stamina bar sits over the opponent's head." /></td>
 </tr>
 <tr>
-<td><sub>A straight to the chest. The struck body flashes and the mark gives the size of the hit.</sub></td>
-<td><sub>The dummy's punch on a raised guard: 51 cm/s got through. Its stamina bar is over its head.</sub></td>
+<td><sub>The motion-captured cross to the head. The mark gives the size of the hit.</sub></td>
+<td><sub>The opponent fights back: its punch lands, the struck body flashes, and its stamina bar is over its head.</sub></td>
 </tr>
 </table>
 
@@ -41,7 +41,7 @@ It is an early prototype, made by one developer, and every design decision, work
 
 | | |
 |---|---|
-| **Phase** | Early prototype. Movement, a physics body that staggers and falls, simulation runs, five strikes (jab, straight, two hooks, a kick), a block and a dodge, stamina, and an opponent that fights back. Stand-in animation clips, no art direction yet. |
+| **Phase** | Early prototype. Movement, a physics body that staggers and falls, simulation runs, five strikes (jab, straight, two hooks, a kick), a block and a dodge, stamina, and an opponent that fights back. Realistic bodies (decision 0021), motion-captured jab and cross, stand-in walking and running clips. |
 | **Engine** | Unreal Engine 5.8, C++ project in [`Game/`](Game/): a start plane, a movement gym and a capture stage |
 | **Latest block** | [Decision 0025](docs/decisions/0025-strikes-are-authored-motion-physics-only-for-the-hit-reactio.md): strikes are authored motion, physics only for the hit reaction |
 | **Steam** | Build 0.1.19 is live on the private development branch; build 0.1.13 is live on the default branch (promoted 2026-11-27); the game is not publicly available yet ([setup checklist](docs/steam/SETUP-CHECKLIST.md), [build history](https://tmhsdigital.github.io/Open-Game-1/builds.html)) |
@@ -50,12 +50,13 @@ It is an early prototype, made by one developer, and every design decision, work
 ## In the build
 
 - Fighters stand in an orthodox guard (left hand and foot forward, hands at the face) when an opponent is near, and move in it with short shuffle steps (lead foot first, rear foot after), played backward when backing off, and step sideways to circle, at footwork speed (at most 200 cm/s close to an opponent). The guard holds through the footwork; a hit shows on the part it struck (a head shot snaps the head) while the rest keeps its guard. Holding the block raises a high guard, forearms in front of the face. A punch thrown while walking is thrown with the upper body while the legs keep walking. Strikes are authored clips; the jab and the cross are motion-captured (a boxer from the CMU motion capture database, decision 0023) and steered onto the target, and the rest are keyframed: the jab snaps out from the guard with the weight shifting into it, the cross turns the hips and pivots the rear heel, the hooks swing the elbow up level with the torso turned, the kick chambers the knee and drives the foot out. A clean shot to the head snaps it back and rocks the body; every hit is heard (a heavier sound for a bigger hit, a dull one on the guard), and hits shake the camera and freeze the world for an instant, longer for a bigger one.
-- Every fighter is a realistic, athletic 180 cm human, generated with MakeHuman and fitted to the game's skeleton (decision 0022). It has no skin, eyes or hair yet, and its movement still comes from the stand-in clips until motion capture replaces them (decision 0023).
+- Every fighter is a realistic, athletic 180 cm human, generated with MakeHuman and fitted to the game's skeleton (decision 0022). It has no skin, eyes or hair yet. Its walking and running still come from stand-in clips until motion capture replaces them (decision 0023); the jab and the cross already have.
 - You move with weight: walk, jog, a sprint that builds up, crouch and jump, in first or third person on one key. The upper body is simulated, so hits stagger it, big ones knock it down, and it gets back up on its own.
 - The attack key throws a jab, and pressed again straight after, a straight: a one-two. A strike's recovery can be cut short by the next strike, so combinations flow. Pressed while moving sideways near an opponent it throws a hook from that side. The kick key throws a front kick, slow and heavy, with the leg simulated for its length. Every strike goes for the nearest opponent in front of you and steps in when it is out of reach.
 - Near an opponent you face it, and backing off is slower than going forward. Holding the block takes most of a hit from in front. The dodge is a quick step with no immunity: a punch misses because you are no longer where it was going.
 - Strikes, dodges and hits taken on the guard cost stamina, shown as a bar under the middle of the screen and over a fighting opponent's head. It comes back after a short pause. Out of it, strikes are slower and weaker and the guard drops until some is back.
 - A dummy set to fight back closes in, draws back slowly (its tell) and throws a jab, a one-two, a hook or a kick in a fixed order, then backs off and circles. It holds off when its own stamina is low and waits while you are down.
+- The pause screen's Settings tab, grouped as Look, Display, Audio and Game: mouse and stick sensitivity, invert Y, field of view, a reticle (a dot at the middle of the screen that lights up when a strike would go for someone), camera shake strength, master volume, and pausing when the window loses focus.
 - Walking into a loose prop shoves it along by the same nudge whatever it weighs; it no longer throws a light box across the map.
 - The pause screen's Run tab sets a run up: the map, how many dummies and where they stand, whether they fight back and how long their wind-up is, stamina on or off and how fast it recovers, ball launchers, a time limit and a knockdown goal. A run ends with its results: hits dealt and taken, strikes thrown and landed, by move, strikes taken on a guard, their strikes, dodges, and how often you ran out of stamina. Finished runs are kept on this machine (the last 200, in `Saved/Runs/History.jsonl`), and the Run tab shows the best run with the setup being edited and the most recent ones.
 
@@ -133,7 +134,7 @@ The game's design is being worked out in the open. The current questions, each w
 |---|---|
 | [OD-003](https://github.com/TMHSDigital/Open-Game-1/issues/3) | Modding technology: content plugins, a scripting layer, or both |
 | [OD-005](https://github.com/TMHSDigital/Open-Game-1/issues/5) | Multiplayer: none, local or online |
-| [OD-006](https://github.com/TMHSDigital/Open-Game-1/issues/6) | Art direction |
+| [OD-007](https://github.com/TMHSDigital/Open-Game-1/issues/7) | Monetization and price |
 
 [All open questions](docs/OPEN-DECISIONS.md)
 
