@@ -138,13 +138,22 @@ bool UCSStrikeComponent::StartPunch()
 	// A one-two: a straight right after a jab, else a jab.
 	const UWorld* World = GetWorld();
 	const bool bAfterJab = StrikeCount > 0 && MoveRow.Move == ECSStrikeMove::Jab && World
-		&& World->GetTimeSeconds() - LastEndTime <= ComboSeconds;
+		&& (Phase == ECSStrikePhase::Recover || World->GetTimeSeconds() - LastEndTime <= ComboSeconds);
 	return StartMove(bAfterJab ? ECSStrikeMove::Straight : ECSStrikeMove::Jab);
 }
 
 bool UCSStrikeComponent::StartMove(ECSStrikeMove Move)
 {
-	if (Phase != ECSStrikePhase::None || !CanStrike())
+	if (!CanStrike())
+	{
+		return false;
+	}
+	if (Phase == ECSStrikePhase::Recover && PhaseSeconds >= RecoverCancelSeconds)
+	{
+		// A combination: the next strike cuts this one's recovery short; its clip blends over it.
+		Cancel();
+	}
+	if (Phase != ECSStrikePhase::None)
 	{
 		return false;
 	}

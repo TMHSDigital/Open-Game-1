@@ -83,13 +83,17 @@ public:
 	UCSStrikeComponent();
 
 	/**
-	 * The attack key's punch: a jab, or a straight right after a jab (within ComboSeconds of the
-	 * jab's end), so pressing again throws a one-two. False when a strike cannot start.
+	 * The attack key's punch: a jab, or a straight right after a jab (in the jab's recovery, or
+	 * within ComboSeconds of its end), so pressing again throws a one-two. False when a strike
+	 * cannot start.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "CS|Strike")
 	bool StartPunch();
 
-	/** Throws Move. False when a strike cannot start (see the class comment). */
+	/**
+	 * Throws Move. False when a strike cannot start (see the class comment). A strike in its
+	 * recovery for at least RecoverCancelSeconds is cut short for the new one (a combination).
+	 */
 	UFUNCTION(BlueprintCallable, Category = "CS|Strike")
 	bool StartMove(ECSStrikeMove Move);
 
@@ -109,6 +113,10 @@ public:
 	/** A punch within this long of a jab's end is the straight that follows it, seconds. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CS|Strike", meta = (ClampMin = "0", Units = "s"))
 	float ComboSeconds = 1.2f;
+
+	/** How far into a strike's recovery a new strike may cut it short, seconds. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CS|Strike", meta = (ClampMin = "0", Units = "s"))
+	float RecoverCancelSeconds = 0.08f;
 
 	/** The bones of the kicking (right) leg: foot, calf, thigh (the simulated chain's root). */
 	UPROPERTY(EditAnywhere, Category = "CS|Strike")
