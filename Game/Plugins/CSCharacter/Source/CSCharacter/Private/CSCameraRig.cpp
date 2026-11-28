@@ -343,7 +343,7 @@ void UCSCameraRig::UpdateRig(float DeltaSeconds)
 
 	const FVector Location = BlendLocation(ThirdPerson, Eye, FirstPersonWeight);
 	Camera->SetWorldLocationAndRotation(Location, Aim);
-	Camera->SetFieldOfView(FMath::Lerp(T.ThirdPersonFOV, T.FirstPersonFOV, FirstPersonWeight));
+	Camera->SetFieldOfView(FMath::Clamp(FMath::Lerp(T.ThirdPersonFOV, T.FirstPersonFOV, FirstPersonWeight) + FieldOfViewOffset, 30.f, 150.f));
 
 	// Head and neck: hidden from the owner while the camera is close to the eyes.
 	const bool bHideHead = FVector::Dist(Location, Eye) <= HeadHideRadius;

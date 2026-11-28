@@ -1,5 +1,12 @@
 #include "CSPlayerController.h"
 
+#include "AudioDevice.h"
+#include "CSCameraRig.h"
+#include "CSStrikeComponent.h"
+#include "Engine/Canvas.h"
+#include "GameFramework/HUD.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "CSCharacter.h"
 #include "CSDevTools.h"
 #include "CSGameSettings.h"
@@ -18,12 +25,27 @@ void ACSPlayerController::BeginPlay()
 	Super::BeginPlay();
 	SettingsChangedHandle = UCSGameSettings::Get()->OnChanged.AddUObject(this, &ACSPlayerController::ApplySettings);
 	ApplySettings();
+	if (IsLocalController())
+	{
+		HudHandle = AHUD::OnHUDPostRender.AddUObject(this, &ACSPlayerController::DrawReticle);
+		if (FSlateApplication::IsInitialized())
+		{
+			ActivationHandle = FSlateApplication::Get().OnApplicationActivationStateChanged().AddUObject(this, &ACSPlayerController::HandleActivationChanged);
+		}
+	}
 }
 
 void ACSPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	UCSGameSettings::Get()->OnChanged.Remove(SettingsChangedHandle);
 	SettingsChangedHandle.Reset();
+	AHUD::OnHUDPostRender.Remove(HudHandle);
+	HudHandle.Reset();
+	if (ActivationHandle.IsValid() && FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().OnApplicationActivationStateChanged().Remove(ActivationHandle);
+	}
+	ActivationHandle.Reset();
 	// Leaving the map with the screen open: take the widget down with the world it belongs to, and
 	// give the game its input back, as closing the screen would.
 	if (bPauseScreenOpen)
@@ -42,12 +64,23 @@ void ACSPlayerController::OnPossess(APawn* InPawn)
 
 void ACSPlayerController::ApplySettings()
 {
+	const UCSGameSettings* Settings = UCSGameSettings::Get();
+	if (GEngine && IsLocalController())
+	{
+		if (FAudioDeviceHandle Audio = GEngine->GetMainAudioDevice())
+		{
+			Audio->SetTransientPrimaryVolume(Settings->MasterVolume);
+		}
+	}
 	ACSCharacter* Possessed = Cast<ACSCharacter>(GetPawn());
 	if (!Possessed)
 	{
 		return;
 	}
-	const UCSGameSettings* Settings = UCSGameSettings::Get();
+	if (UCSCameraRig* Rig = Possessed->GetCameraRig())
+	{
+		Rig->SetFieldOfViewOffset(Settings->FieldOfView - UCSGameSettings::BaseFieldOfView);
+	}
 	const float Pitch = Settings->bInvertY ? -1.f : 1.f;
 	Possessed->SetLookScale(
 		FVector2D(Settings->MouseSensitivity, Settings->MouseSensitivity * Pitch),
@@ -158,6 +191,62 @@ bool ACSPlayerController::AreDevToolsOn() const
 	const ACSCharacter* Possessed = Cast<ACSCharacter>(GetPawn());
 	const UCSDevTools* DevTools = Possessed ? Possessed->GetDevTools() : nullptr;
 	return DevTools && DevTools->IsReloadAllowed();
+}
+
+bool ACSPlayerController::ShouldDrawReticle(bool bSetting, bool bPaused, bool bOwnView, bool bRagdolled)
+{
+	return bSetting && !bPaused && bOwnView && !bRagdolled;
+}
+
+bool ACSPlayerController::ShouldPauseOnFocusLoss(bool bSetting, bool bActive, bool bScreenOpen, bool bScriptedOrEditor)
+{
+	return bSetting && !bActive && !bScreenOpen && !bScriptedOrEditor;
+}
+
+bool ACSPlayerController::IsReticleLit() const
+{
+	const ACSCharacter* Possessed = Cast<ACSCharacter>(GetPawn());
+	const UCSStrikeComponent* Strike = Possessed ? Possessed->GetStrike() : nullptr;
+	return Strike && Strike->FindTarget() != nullptr;
+}
+
+void ACSPlayerController::DrawReticle(AHUD* HUD, UCanvas* Canvas)
+{
+	if (!HUD || !Canvas || HUD->GetOwningPlayerController() != this)
+	{
+		return;
+	}
+	const ACSCharacter* Possessed = Cast<ACSCharacter>(GetPawn());
+	const bool bOwnView = Possessed && PlayerCameraManager && PlayerCameraManager->GetViewTarget() == Possessed;
+	if (!ShouldDrawReticle(UCSGameSettings::Get()->bShowReticle, bPauseScreenOpen || IsPaused(), bOwnView,
+		Possessed && Possessed->IsRagdolled()))
+	{
+		return;
+	}
+	// A dot with a dark rim, so it reads on the sky and on the floor; warm when a strike would land on someone.
+	const float Scale = FMath::Max(1.f, Canvas->ClipY / 720.f);
+	const float Dot = 6.f * Scale;
+	const float Rim = Dot + 3.f * Scale;
+	const FVector2D Middle(Canvas->ClipX * 0.5f, Canvas->ClipY * 0.5f);
+	const FLinearColor Color = IsReticleLit() ? FLinearColor(1.f, 0.38f, 0.2f, 0.95f) : FLinearColor(1.f, 1.f, 1.f, 0.8f);
+	FCanvasTileItem Back(Middle - FVector2D(Rim, Rim) * 0.5f, FVector2D(Rim, Rim), FLinearColor(0.f, 0.f, 0.f, 0.5f));
+	Back.BlendMode = SE_BLEND_Translucent;
+	Canvas->DrawItem(Back);
+	FCanvasTileItem Front(Middle - FVector2D(Dot, Dot) * 0.5f, FVector2D(Dot, Dot), Color);
+	Front.BlendMode = SE_BLEND_Translucent;
+	Canvas->DrawItem(Front);
+}
+
+void ACSPlayerController::HandleActivationChanged(const bool bActive)
+{
+	// Never in the editor (it would pause play whenever another panel takes focus) or in a scripted
+	// run (a play-test or the release start check runs unattended).
+	const bool bScripted = GIsEditor || FParse::Param(FCommandLine::Get(), TEXT("CSNoFocusPause"))
+		|| FCString::Strifind(FCommandLine::Get(), TEXT("CSPlaytest=")) || FCString::Strifind(FCommandLine::Get(), TEXT("CSSmokeTest="));
+	if (ShouldPauseOnFocusLoss(UCSGameSettings::Get()->bPauseOnFocusLoss, bActive, bPauseScreenOpen, bScripted))
+	{
+		SetPauseScreenOpen(true);
+	}
 }
 
 void ACSPlayerController::ShowPauseScreen(bool bShow)

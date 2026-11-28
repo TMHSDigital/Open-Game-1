@@ -258,8 +258,21 @@ FReply SCSPauseScreen::OnPreviewKeyDown(const FGeometry& MyGeometry, const FKeyE
 TSharedRef<SWidget> SCSPauseScreen::BuildSettingsTab()
 {
 	TSharedRef<SScrollBox> List = SNew(SScrollBox);
+	FName Group;
 	for (const FCSSettingRow& Row : UCSGameSettings::Rows())
 	{
+		if (Row.Group != Group)
+		{
+			// A heading where the group changes: Look, Display, Audio, Game.
+			Group = Row.Group;
+			List->AddSlot().Padding(0.f, Group == UCSGameSettings::Rows()[0].Group ? 0.f : 14.f, 0.f, 4.f)
+			[
+				SNew(STextBlock)
+				.Text(FText::FromName(Group))
+				.Font(FCoreStyle::GetDefaultFontStyle("Bold", 14))
+				.ColorAndOpacity(FLinearColor(0.75f, 0.8f, 0.9f))
+			];
+		}
 		const FName Key = Row.Key;
 		const float Default = Row.Default;
 		List->AddSlot().Padding(0.f, 3.f)

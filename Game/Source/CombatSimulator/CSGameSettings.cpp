@@ -7,13 +7,18 @@ namespace
 	const FName MouseSensitivityKey(TEXT("MouseSensitivity"));
 	const FName StickSensitivityKey(TEXT("StickSensitivity"));
 	const FName InvertYKey(TEXT("InvertY"));
+	const FName FieldOfViewKey(TEXT("FieldOfView"));
+	const FName ShowReticleKey(TEXT("ShowReticle"));
+	const FName CameraShakeKey(TEXT("CameraShake"));
+	const FName MasterVolumeKey(TEXT("MasterVolume"));
+	const FName PauseOnFocusLossKey(TEXT("PauseOnFocusLoss"));
 
-	FCSSettingRow NumberRow(FName Key, const TCHAR* Label, float Min, float Max, float Step, float Default)
+	FCSSettingRow NumberRow(FName Key, const TCHAR* Label, float Min, float Max, float Step, float Default, const TCHAR* Group = TEXT("Look"))
 	{
 		FCSSettingRow Row;
 		Row.Key = Key;
 		Row.Label = Label;
-		Row.Group = TEXT("Look");
+		Row.Group = Group;
 		Row.Min = Min;
 		Row.Max = Max;
 		Row.Step = Step;
@@ -21,12 +26,12 @@ namespace
 		return Row;
 	}
 
-	FCSSettingRow SwitchRow(FName Key, const TCHAR* Label, bool bDefault)
+	FCSSettingRow SwitchRow(FName Key, const TCHAR* Label, bool bDefault, const TCHAR* Group = TEXT("Look"))
 	{
 		FCSSettingRow Row;
 		Row.Key = Key;
 		Row.Label = Label;
-		Row.Group = TEXT("Look");
+		Row.Group = Group;
 		Row.bIsBool = true;
 		Row.Min = 0.f;
 		Row.Max = 1.f;
@@ -80,6 +85,11 @@ const TArray<FCSSettingRow>& UCSGameSettings::Rows()
 		NumberRow(MouseSensitivityKey, TEXT("Mouse sensitivity"), 0.1f, 5.f, 0.05f, 1.f),
 		NumberRow(StickSensitivityKey, TEXT("Stick sensitivity"), 0.1f, 5.f, 0.05f, 1.f),
 		SwitchRow(InvertYKey, TEXT("Invert Y"), false),
+		NumberRow(FieldOfViewKey, TEXT("Field of view"), 60.f, 110.f, 1.f, BaseFieldOfView),
+		SwitchRow(ShowReticleKey, TEXT("Show reticle"), true, TEXT("Display")),
+		NumberRow(CameraShakeKey, TEXT("Camera shake"), 0.f, 1.f, 0.05f, 1.f, TEXT("Display")),
+		NumberRow(MasterVolumeKey, TEXT("Master volume"), 0.f, 1.f, 0.05f, 1.f, TEXT("Audio")),
+		SwitchRow(PauseOnFocusLossKey, TEXT("Pause when the window loses focus"), true, TEXT("Game")),
 	};
 	return Table;
 }
@@ -103,6 +113,26 @@ float UCSGameSettings::GetValue(FName Key) const
 	{
 		return bInvertY ? 1.f : 0.f;
 	}
+	if (Key == FieldOfViewKey)
+	{
+		return FieldOfView;
+	}
+	if (Key == ShowReticleKey)
+	{
+		return bShowReticle ? 1.f : 0.f;
+	}
+	if (Key == CameraShakeKey)
+	{
+		return CameraShake;
+	}
+	if (Key == MasterVolumeKey)
+	{
+		return MasterVolume;
+	}
+	if (Key == PauseOnFocusLossKey)
+	{
+		return bPauseOnFocusLoss ? 1.f : 0.f;
+	}
 	return 0.f;
 }
 
@@ -119,6 +149,26 @@ bool UCSGameSettings::SetField(FName Key, float Value)
 	else if (Key == InvertYKey)
 	{
 		bInvertY = Value >= 0.5f;
+	}
+	else if (Key == FieldOfViewKey)
+	{
+		FieldOfView = Value;
+	}
+	else if (Key == ShowReticleKey)
+	{
+		bShowReticle = Value >= 0.5f;
+	}
+	else if (Key == CameraShakeKey)
+	{
+		CameraShake = Value;
+	}
+	else if (Key == MasterVolumeKey)
+	{
+		MasterVolume = Value;
+	}
+	else if (Key == PauseOnFocusLossKey)
+	{
+		bPauseOnFocusLoss = Value >= 0.5f;
 	}
 	else
 	{

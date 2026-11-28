@@ -112,6 +112,10 @@ public:
 	float GetNearClipPlane() const;
 
 	UCameraComponent* GetCamera() const { return Camera; }
+
+	/** Degrees added to the tuned field of view, both views (the player's setting). */
+	void SetFieldOfViewOffset(float Degrees) { FieldOfViewOffset = Degrees; }
+	float GetFieldOfViewOffset() const { return FieldOfViewOffset; }
 	UCSSpringArmComponent* GetArm() const { return Arm; }
 	UPoseableMeshComponent* GetFirstPersonBody() const { return FirstPersonBody; }
 
@@ -188,6 +192,7 @@ private:
 	/** The eye point in the body mesh's space, unsmoothed. */
 	FVector ReadEyeInBodySpace() const;
 	void SetHeadHiddenForOwner(bool bHidden);
+	float FieldOfViewOffset = 0.f;
 	void ApplyRotationMode(bool bFaceAim);
 
 	UPROPERTY(Transient)

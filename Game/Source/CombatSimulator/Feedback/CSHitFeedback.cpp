@@ -13,6 +13,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/WorldSettings.h"
 #include "CSHitCameraShake.h"
+#include "../CSGameSettings.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Sound/SoundBase.h"
@@ -75,7 +76,11 @@ void UCSHitFeedback::Shake(float Size, float Scale)
 {
 	const UWorld* World = GetWorld();
 	APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
-	const float Amount = Scale * FMath::Clamp(Size / HitReferenceSize, 0.15f, 1.f);
+	const float Amount = Scale * FMath::Clamp(Size / HitReferenceSize, 0.15f, 1.f) * UCSGameSettings::Get()->CameraShake;
+	if (Amount <= 0.f)
+	{
+		return;
+	}
 	if (PC && PC->PlayerCameraManager && Amount > 0.f)
 	{
 		PC->PlayerCameraManager->StartCameraShake(UCSHitCameraShake::StaticClass(), Amount);

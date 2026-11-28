@@ -55,7 +55,7 @@ Plugin: `Game/Plugins/CSCharacter/`. Tuning asset: `Game/Content/Characters/Base
 
 | Key | Gamepad | Does |
 |---|---|---|
-| Escape, Tab | Start | Pause screen: Resume, Quit to desktop, and the tabs Settings (mouse and stick sensitivity, invert Y), Tuning (dev tools only) and Keys. Works with `bDevTools` off |
+| Escape, Tab | Start | Pause screen: Resume, Quit to desktop, and the tabs Settings (Look: mouse and stick sensitivity, invert Y, field of view; Display: reticle, camera shake; Audio: master volume; Game: pause when the window loses focus), Tuning (dev tools only) and Keys. Works with `bDevTools` off |
 | F1 | View/Back | Feel overlay: horizontal speed, horizontal acceleration, vertical speed, grounded, floor slope angle, gait, camera view, body state, build and which tuning values are in play |
 | F2 | D-pad right | Switch map: `L_Plane` to `L_MovementGym` and back (the game mode's `DevSwitchMaps` in `DefaultGame.ini`) |
 | F5 | D-pad left | Reload `DA_MovementTuning` and the saved changes |

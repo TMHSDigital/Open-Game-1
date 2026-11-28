@@ -10,6 +10,8 @@
 
 #include "../CSGameSettings.h"
 #include "../CSPlayerController.h"
+#include "CSCameraRig.h"
+#include "Camera/CameraComponent.h"
 #include "CSDevTools.h"
 #include "CSPlayTestRig.h"
 #include "CSTuningOverrides.h"
@@ -64,7 +66,12 @@ bool FCSSettingsDefaultsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Mouse sensitivity"), Settings->MouseSensitivity, 1.f);
 	TestEqual(TEXT("Stick sensitivity"), Settings->StickSensitivity, 1.f);
 	TestFalse(TEXT("Invert Y"), Settings->bInvertY);
-	TestEqual(TEXT("Three rows"), UCSGameSettings::Rows().Num(), 3);
+	TestEqual(TEXT("Field of view"), Settings->FieldOfView, UCSGameSettings::BaseFieldOfView);
+	TestTrue(TEXT("The reticle shows"), Settings->bShowReticle);
+	TestEqual(TEXT("Camera shake as tuned"), Settings->CameraShake, 1.f);
+	TestEqual(TEXT("Full volume"), Settings->MasterVolume, 1.f);
+	TestTrue(TEXT("Pauses when the window loses focus"), Settings->bPauseOnFocusLoss);
+	TestEqual(TEXT("Eight rows"), UCSGameSettings::Rows().Num(), 8);
 	for (const FCSSettingRow& Row : UCSGameSettings::Rows())
 	{
 		TestEqual(FString::Printf(TEXT("%s reads its default"), *Row.Key.ToString()), Settings->GetValue(Row.Key), Row.Default);
@@ -92,6 +99,66 @@ bool FCSSettingsUpdateClampsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("An unknown key reads as 0"), Settings->GetValue(TEXT("NoSuchKey")), 0.f);
 	TestTrue(TEXT("Not a number is accepted as the default"), Settings->Update(Mouse, std::numeric_limits<float>::quiet_NaN()));
 	TestEqual(TEXT("The default"), Settings->MouseSensitivity, 1.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSSettingsDisplayRowsTest, "CombatSimulator.CS.Settings.DisplayRows", CSSettingsTests::TestFlags)
+bool FCSSettingsDisplayRowsTest::RunTest(const FString& Parameters)
+{
+	using namespace CSSettingsTests;
+	const TStrongObjectPtr<UCSGameSettings> Settings = Fresh();
+	TestTrue(TEXT("The reticle switches off"), Settings->Update(TEXT("ShowReticle"), 0.f));
+	TestFalse(TEXT("Reticle off"), Settings->bShowReticle);
+	TestTrue(TEXT("Shake set"), Settings->Update(TEXT("CameraShake"), 2.f));
+	TestEqual(TEXT("Shake stops at 1"), Settings->CameraShake, 1.f);
+	TestTrue(TEXT("Shake off"), Settings->Update(TEXT("CameraShake"), 0.f));
+	TestEqual(TEXT("Shake 0"), Settings->CameraShake, 0.f);
+	TestTrue(TEXT("Field of view set"), Settings->Update(TEXT("FieldOfView"), 200.f));
+	TestEqual(TEXT("Field of view stops at 110"), Settings->FieldOfView, 110.f);
+	TestTrue(TEXT("Volume set"), Settings->Update(TEXT("MasterVolume"), 0.42f));
+	TestNearlyEqual(TEXT("Volume to the 0.05 step"), Settings->MasterVolume, 0.4f, 0.0001f);
+	TestTrue(TEXT("Focus pause off"), Settings->Update(TEXT("PauseOnFocusLoss"), 0.f));
+	TestFalse(TEXT("Focus pause is off"), Settings->bPauseOnFocusLoss);
+	TArray<FString> Groups;
+	for (const FCSSettingRow& Row : UCSGameSettings::Rows())
+	{
+		Groups.AddUnique(Row.Group.ToString());
+	}
+	TestEqual(TEXT("Grouped Look, Display, Audio, Game, in that order"), FString::Join(Groups, TEXT(",")), FString(TEXT("Look,Display,Audio,Game")));
+
+	// When the reticle shows and when losing focus pauses.
+	TestTrue(TEXT("Reticle: on, playing, own view, standing"), ACSPlayerController::ShouldDrawReticle(true, false, true, false));
+	TestFalse(TEXT("Reticle: setting off"), ACSPlayerController::ShouldDrawReticle(false, false, true, false));
+	TestFalse(TEXT("Reticle: paused"), ACSPlayerController::ShouldDrawReticle(true, true, true, false));
+	TestFalse(TEXT("Reticle: another camera (a review camera)"), ACSPlayerController::ShouldDrawReticle(true, false, false, false));
+	TestFalse(TEXT("Reticle: lying down"), ACSPlayerController::ShouldDrawReticle(true, false, true, true));
+	TestTrue(TEXT("Focus lost: pauses"), ACSPlayerController::ShouldPauseOnFocusLoss(true, false, false, false));
+	TestFalse(TEXT("Focus regained: nothing"), ACSPlayerController::ShouldPauseOnFocusLoss(true, true, false, false));
+	TestFalse(TEXT("Focus lost, setting off"), ACSPlayerController::ShouldPauseOnFocusLoss(false, false, false, false));
+	TestFalse(TEXT("Focus lost, screen already open"), ACSPlayerController::ShouldPauseOnFocusLoss(true, false, true, false));
+	TestFalse(TEXT("Focus lost in a scripted run or the editor"), ACSPlayerController::ShouldPauseOnFocusLoss(true, false, false, true));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSSettingsFieldOfViewAppliedTest, "CombatSimulator.CS.Settings.FieldOfViewApplied", CSSettingsTests::TestFlags)
+bool FCSSettingsFieldOfViewAppliedTest::RunTest(const FString& Parameters)
+{
+	TStrongObjectPtr<UCSMovementTuning> Tuning(NewObject<UCSMovementTuning>(GetTransientPackage()));
+	FCSBareCharacterWorld World;
+	if (!World.Init(*this, Tuning.Get()))
+	{
+		return false;
+	}
+	UCSCameraRig* Rig = World.Character->GetCameraRig();
+	if (!TestNotNull(TEXT("Camera rig"), Rig) || !TestNotNull(TEXT("Camera"), Rig->GetCamera()))
+	{
+		return false;
+	}
+	Rig->UpdateRig(0.016f);
+	const float Base = Rig->GetCamera()->FieldOfView;
+	Rig->SetFieldOfViewOffset(15.f);
+	Rig->UpdateRig(0.016f);
+	TestNearlyEqual(TEXT("The offset widens the view"), Rig->GetCamera()->FieldOfView, Base + 15.f, 0.01f);
 	return true;
 }
 

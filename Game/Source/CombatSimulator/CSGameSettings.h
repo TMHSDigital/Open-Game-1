@@ -28,7 +28,8 @@ struct FCSSettingRow
  * A missing ini means the defaults; a value that is out of range or not a number (a hand-edited ini)
  * is put back to its default by Sanitize when the settings are first read.
  *
- * Applied by ACSPlayerController::ApplySettings (look scale on the character).
+ * Applied by ACSPlayerController::ApplySettings (look scale and field of view on the character, the
+ * volume, the reticle and the focus pause); the camera shake is read by UCSHitFeedback.
  */
 UCLASS(Config = GameUserSettings)
 class COMBATSIMULATOR_API UCSGameSettings : public UObject
@@ -96,6 +97,29 @@ public:
 	/** Pushing the mouse or stick up looks down. */
 	UPROPERTY(Config)
 	bool bInvertY = false;
+
+	/** The third-person field of view, degrees (first person stays this much wider than the tuning has it). */
+	UPROPERTY(Config)
+	float FieldOfView = 75.f;
+
+	/** A dot at the middle of the screen, lit when a strike would go for someone. */
+	UPROPERTY(Config)
+	bool bShowReticle = true;
+
+	/** How hard hits shake the camera, 0 (none) to 1 (as tuned). */
+	UPROPERTY(Config)
+	float CameraShake = 1.f;
+
+	/** The game's master volume, 0 to 1. */
+	UPROPERTY(Config)
+	float MasterVolume = 1.f;
+
+	/** Opens the pause screen when the game window loses focus (alt-tab). */
+	UPROPERTY(Config)
+	bool bPauseOnFocusLoss = true;
+
+	/** The field of view the tuning's ThirdPersonFOV is measured from: FieldOfView minus this is added to the camera. */
+	static constexpr float BaseFieldOfView = 75.f;
 
 private:
 	bool SetField(FName Key, float Value);

@@ -5,7 +5,9 @@
 #include "UI/CSPauseMenuModel.h"
 #include "CSPlayerController.generated.h"
 
+class AHUD;
 class SCSPauseScreen;
+class UCanvas;
 class UInputAction;
 
 /**
@@ -18,7 +20,11 @@ class UInputAction;
  * Pause: the pause key (PauseAction: Escape, gamepad Start, and Tab because Escape ends Play in the
  * editor) opens and closes the pause screen. While it is open the game is paused with the engine's
  * pause (never time scale), the cursor is shown and input goes to the screen. The action is in the
- * character's mapping context (IMC_Character) and triggers while paused.
+ * character's mapping context (IMC_Character) and triggers while paused. With the setting on, the
+ * screen also opens when the game window loses focus (not in the editor or a scripted run).
+ *
+ * Reticle: a dot at the middle of the screen while the player looks through its own camera, lit
+ * when a strike would go for someone (UCSStrikeComponent::FindTarget). Off in the settings.
  */
 UCLASS(Config = Game)
 class COMBATSIMULATOR_API ACSPlayerController : public APlayerController
@@ -67,6 +73,15 @@ public:
 	/** True when the possessed character's dev tools are on: the pause screen then has its Tuning tab. */
 	bool AreDevToolsOn() const;
 
+	/** Whether the reticle shows: the setting on, the game not paused, the view the player's own, the body standing. */
+	static bool ShouldDrawReticle(bool bSetting, bool bPaused, bool bOwnView, bool bRagdolled);
+
+	/** Whether losing focus opens the pause screen: the setting on, the window inactive, the screen closed, a normal run. */
+	static bool ShouldPauseOnFocusLoss(bool bSetting, bool bActive, bool bScreenOpen, bool bScriptedOrEditor);
+
+	/** The reticle is lit: a strike now would go for someone. */
+	bool IsReticleLit() const;
+
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void OnPossess(APawn* InPawn) override;
@@ -82,6 +97,10 @@ private:
 	TOptional<ECSPauseTab> RequestedTab;
 	FCSPauseKeyGuard PauseKeyGuard;
 	FDelegateHandle SettingsChangedHandle;
+	FDelegateHandle HudHandle;
+	FDelegateHandle ActivationHandle;
+	void DrawReticle(AHUD* HUD, UCanvas* Canvas);
+	void HandleActivationChanged(const bool bActive);
 	TSharedPtr<SCSPauseScreen> PauseScreen;
 	/** The viewport content that holds PauseScreen, kept so it can be removed. */
 	TSharedPtr<SWidget> PauseScreenHost;
