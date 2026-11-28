@@ -13,7 +13,7 @@ clip: null
 
 ## Narrative
 
-<!-- narrative -->
+A pass over the open issues, built around the owner's guard decision (0026). The block held standing is now the high guard and held crouched is the body guard. Each blocks hits at its own height, split at the upper chest, and takes a falling share of hits at the other height, which land. A body kick through a high guard now lands, as #80 asked. Building it showed that the opponent's punches meet the forearms of a high guard, so it still blocks them. It also showed that a crouched player is mostly missed altogether, because strikes are not steered down to a crouched target; that is filed as #88. On the pause screen, Escape in a number box now drops the typed text before it closes anything, and the Tuning tab rebuilds when its character is replaced (#60). A ball thrown from point-blank range now hits with the speed it was thrown at (#61). The strike importer no longer logs a harmless bind-pose warning per clip (#85), and the punch test passed ten runs in a row (#71). On the tooling side (#50), the release script's upload modes live in one table, and both copies of the setup-checklist rule are checked against one fixture. Build 0.1.21 is on the development branch. Next: #88 (strikes against a crouched player), and the owner's play-test of the guards.
 
 ## Changes
 
