@@ -30,6 +30,9 @@ public:
 	ACSHitBall();
 
 	static constexpr int32 MaxBalls = 20;
+
+	/** Characters within this of where a ball is thrown are told its velocity at once (issue #61), cm: the bodies' sample radius. */
+	static constexpr float NearbySeedRadius = 400.f;
 	static constexpr float LifeSeconds = 30.f;
 	static constexpr float RadiusCm = 11.f;
 

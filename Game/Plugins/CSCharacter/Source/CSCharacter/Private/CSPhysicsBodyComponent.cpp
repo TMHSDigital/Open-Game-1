@@ -1277,6 +1277,29 @@ void UCSPhysicsBodyComponent::TrackNearbyBodies()
 	}
 }
 
+void UCSPhysicsBodyComponent::NoteNearbyVelocity(UPrimitiveComponent* Component, const FVector& Velocity)
+{
+	if (Component && State != ECSBodyState::Ragdoll)
+	{
+		NearbyVelocities.Add(Component, Velocity);
+	}
+}
+
+bool UCSPhysicsBodyComponent::FindTrackedVelocity(const UPrimitiveComponent* Component, FVector& OutVelocity) const
+{
+	const TWeakObjectPtr<UPrimitiveComponent> Key(const_cast<UPrimitiveComponent*>(Component));
+	const FVector* Found = NearbyVelocities.Find(Key);
+	if (!Found)
+	{
+		Found = PreviousNearbyVelocities.Find(Key);
+	}
+	if (Found)
+	{
+		OutVelocity = *Found;
+	}
+	return Found != nullptr;
+}
+
 void UCSPhysicsBodyComponent::HandleContactEvent(AActor* OtherActor, UPrimitiveComponent* OtherComp, FName OurBone, FName OtherBone, const FVector& ImpactPoint)
 {
 	const ACSCharacter* Character = GetCharacter();

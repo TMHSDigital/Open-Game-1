@@ -4,6 +4,8 @@
 #include "Materials/MaterialInterface.h"
 
 #include "Components/StaticMeshComponent.h"
+#include "CSCharacter.h"
+#include "CSPhysicsBodyComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -84,6 +86,17 @@ ACSHitBall* ACSHitBall::Throw(UWorld* World, AActor* Thrower, const FVector& Fro
 	if (UMaterialInstanceDynamic* Paint = NewBall->Ball->CreateDynamicMaterialInstance(0))
 	{
 		Paint->SetVectorParameterValue(TEXT("Color"), FLinearColor(1.f, 0.55f, 0.f));
+	}
+	// A character this close sampled what was near it before the ball existed: tell it how fast the
+	// ball moves, or a contact this frame would use the velocity after the hit (issue #61).
+	const FVector Velocity = Along * FMath::Max(Speed, 0.f);
+	for (TActorIterator<ACSCharacter> It(World); It; ++It)
+	{
+		UCSPhysicsBodyComponent* Body = It->GetPhysicsBody();
+		if (Body && *It != Thrower && FVector::DistSquared(It->GetActorLocation(), From) < FMath::Square(NearbySeedRadius))
+		{
+			Body->NoteNearbyVelocity(NewBall->Ball, Velocity);
+		}
 	}
 	OnThrown.Broadcast(NewBall, Thrower);
 	return NewBall;

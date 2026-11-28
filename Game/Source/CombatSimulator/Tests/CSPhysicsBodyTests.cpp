@@ -1253,6 +1253,26 @@ bool FCSBodyThrownBallHitsABodyPartTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("About the momentum of the ball over the mass of the body (%.0f, expected %.0f)"), Contact.VelocityChange, Expected),
 		Contact.VelocityChange > 0.5f * Expected && Contact.VelocityChange <= 1.05f * Expected);
 
+	// From point-blank range (issue #61): the ball spawns after the body sampled what is near it, so
+	// Throw seeds its velocity; without that the hit fell back to the velocity after the contact.
+	if (!TestTrue(TEXT("The body is standing again"), Sim.RunUntil(8.f, [&Sim] { return Sim.State() == ECSBodyState::Normal; })))
+	{
+		return false;
+	}
+	const double Before = Sim.PhysicsBody->GetLastContact().Time;
+	const FVector Near = Sim.Mesh()->GetBoneLocation(TEXT("spine_03"));
+	ACSHitBall* Close = ACSHitBall::Throw(World, nullptr, Near - FVector(25.f, 0.f, 0.f), FVector(1.f, 0.f, 0.f), 2.f, 1500.f);
+	FVector Seeded;
+	TestTrue(TEXT("Throw tells the body near it how fast the ball moves"), Close && Sim.PhysicsBody->FindTrackedVelocity(Close->GetBall(), Seeded)
+		&& FMath::IsNearlyEqual(Seeded.X, 1500.f, 1.f));
+	const bool bCloseHit = Sim.RunUntil(1.f, [&Sim, Before] { return Sim.PhysicsBody->GetLastContact().Time > Before; });
+	if (TestTrue(TEXT("The point-blank ball hits"), bCloseHit))
+	{
+		const float CloseExpected = 2.f * 1500.f / Sim.PhysicsBody->GetBodyMass() * Sim.Tuning->ContactImpulseScale;
+		const float Got = Sim.PhysicsBody->GetLastContact().VelocityChange;
+		TestTrue(FString::Printf(TEXT("With the speed it was thrown at (%.0f, expected %.0f)"), Got, CloseExpected), Got > 0.5f * CloseExpected);
+	}
+
 	// Never more than MaxBalls.
 	for (int32 i = 0; i < ACSHitBall::MaxBalls + 5; ++i)
 	{

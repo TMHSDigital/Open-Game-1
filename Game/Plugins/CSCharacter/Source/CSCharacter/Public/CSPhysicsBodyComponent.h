@@ -380,6 +380,16 @@ private:
 	void HandleContactEvent(AActor* OtherActor, UPrimitiveComponent* OtherComp, FName OurBone, FName OtherBone, const FVector& ImpactPoint);
 	/** Remembers how fast the bodies around the character move, for the contacts of the next frame. */
 	void TrackNearbyBodies();
+public:
+	/**
+	 * Something that appeared near the character after this frame's sample (a ball thrown from
+	 * point-blank range): its velocity is used for a contact before the next sample (issue #61).
+	 */
+	void NoteNearbyVelocity(UPrimitiveComponent* Component, const FVector& Velocity);
+
+	/** The velocity remembered for Component from the latest sample or note; false when there is none. */
+	bool FindTrackedVelocity(const UPrimitiveComponent* Component, FVector& OutVelocity) const;
+private:
 	void HandleRagdollRequested();
 	void HandlePushRequested(const FVector& Direction);
 
