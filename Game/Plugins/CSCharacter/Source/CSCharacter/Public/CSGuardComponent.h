@@ -11,6 +11,15 @@ class USkeletalMeshComponent;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FCSDodged, ACSCharacter* /* Who */);
 
+/** Which guard is up (decision 0026): none, the high guard, or the body guard (block held while crouched). */
+UENUM(BlueprintType)
+enum class ECSGuardHeight : uint8
+{
+	None,
+	High,
+	Body,
+};
+
 /**
  * The defence of a CS character: a block that is held and a dodge that is pressed.
  *
@@ -19,11 +28,16 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FCSDodged, ACSCharacter* /* Who */);
  * stamina, so a guard held under a beating gives way), or has a punch out: a punch thrown from the guard opens it until the arm
  * is back (strike phase None or Recover). With the guard up both fists are steered every frame to
  * points in front of the head, through the physics body as the punch steers one (no clip), and
- * movement is held to BlockSpeedScale of at most a jog. A hit from in front (within BlockAngle of
- * the facing) on a character with its guard up keeps only 1 - BlockAbsorb of its force and counts
- * as Blocked, not landed (UCSPhysicsBodyComponent::ReceiveContact asks Covers). A blocked hit that
- * is still past the knockdown threshold knocks the character down anyway: a big enough hit breaks
- * a guard.
+ * movement is held to BlockSpeedScale of at most a jog.
+ *
+ * Two guards (decision 0026). The block held standing is the high guard (fists at the chin); held
+ * while crouched it is the body guard (fists and elbows in front of the ribs). The heights are split
+ * at GuardSplitBone. A hit from in front (within BlockAngle of the facing) at the guard's own height
+ * keeps only 1 - BlockAbsorb of its force and counts as Blocked, not landed. A hit from in front at
+ * the other height lands, but the guard takes a share of BlockAbsorb that falls from
+ * BlockOffHeightAbsorb at the split to BlockOffHeightAbsorbFar at BlockOffHeightFalloff from it
+ * (UCSPhysicsBodyComponent::ReceiveContact asks Absorbs). A blocked hit that is still past the
+ * knockdown threshold knocks the character down anyway: a big enough hit breaks a guard.
  *
  * Dodge. A press starts a quick step: for DodgeSeconds the character moves at DodgeSpeed along the
  * way it was moving, or straight back when it was not, then DodgeCooldownSeconds must pass before
@@ -33,8 +47,9 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FCSDodged, ACSCharacter* /* Who */);
  * character off a ledge. It is a real
  * step with no immunity: a punch misses because the body is no longer where it was going.
  *
- * Tuning (UCSMovementTuning, group Defence): BlockAbsorb, BlockAngle, BlockSpeedScale, DodgeSpeed,
- * DodgeSeconds, DodgeCooldownSeconds.
+ * Tuning (UCSMovementTuning, group Defence): BlockAbsorb, BlockAngle, BlockOffHeightAbsorb,
+ * BlockOffHeightAbsorbFar, BlockOffHeightFalloff, BlockSpeedScale, DodgeSpeed, DodgeSeconds,
+ * DodgeCooldownSeconds.
  */
 UCLASS(ClassGroup = CS, meta = (BlueprintSpawnableComponent))
 class CSCHARACTER_API UCSGuardComponent : public UActorComponent
@@ -55,8 +70,27 @@ public:
 	UFUNCTION(BlueprintPure, Category = "CS|Guard")
 	bool IsGuardUp() const;
 
-	/** The guard is up and something at From is in front of it (within BlockAngle of the facing, seen from above). */
-	bool Covers(const FVector& From) const;
+	/** Which guard is up: None while the guard is down, Body while crouched, High otherwise. */
+	UFUNCTION(BlueprintPure, Category = "CS|Guard")
+	ECSGuardHeight GetGuardHeight() const;
+
+	/**
+	 * The share of a hit at HitPoint, struck from From, that the guard takes (0: none). bOutBlocked
+	 * is true when the guard fully covers it: up, From in front, HitPoint at the guard's height.
+	 */
+	float Absorbs(const FVector& From, const FVector& HitPoint, bool& bOutBlocked) const;
+
+	/** The guard is up and fully covers a hit at HitPoint from From (see Absorbs). */
+	bool Covers(const FVector& From, const FVector& HitPoint) const;
+
+	/** World height of the split between the high and the body guard (GuardSplitBone, or the actor's middle). */
+	float GetSplitHeight() const;
+
+	/**
+	 * Off-height share of BlockAbsorb for a hit Distance cm from the split: Near at the split,
+	 * falling linearly to Far at Falloff and beyond.
+	 */
+	static float OffHeightShare(float Distance, float Near, float Far, float Falloff);
 
 	/** From (relative to the character, seen from above) is within AngleDegrees of Facing. */
 	static bool IsInFront(const FVector& Facing, const FVector& ToFrom, float AngleDegrees);
@@ -77,6 +111,10 @@ public:
 	/** Hits taken on the guard since play began (counted by the physics body). */
 	int32 GetBlockedCount() const { return BlockedCount; }
 	void NoteBlocked() { ++BlockedCount; }
+
+	/** Hits from in front at the height the guard does not cover, which it took a share of but did not block. */
+	int32 GetUnderGuardCount() const { return UnderGuardCount; }
+	void NoteUnderGuard() { ++UnderGuardCount; }
 
 	/**
 	 * Called by the character every tick, before its movement runs: during a dodge sets the
@@ -107,6 +145,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CS|Guard")
 	FName HeadBone = TEXT("head");
 
+	/** Hits at or above this bone are high, below it body (decision 0026): about the upper chest. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CS|Guard")
+	FName GuardSplitBone = TEXT("spine_05");
+
+	/** The body guard: how far below GuardSplitBone the fists are held, cm. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CS|Guard", meta = (Units = "cm"))
+	float BodyGuardDrop = 10.f;
+
+	/** The body guard: how far in front of the body the fists are held, cm. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CS|Guard", meta = (Units = "cm"))
+	float BodyGuardForward = 20.f;
+
 	/**
 	 * While the high guard clip shows (UCSAnimInstance::IsBlockShown), the upper body shows it by
 	 * this much over the simulation (decision 0025), and the fists are not steered. 0: steered.
@@ -133,4 +183,5 @@ private:
 	FVector DodgeDirection = FVector::BackwardVector;
 	int32 DodgeCount = 0;
 	int32 BlockedCount = 0;
+	int32 UnderGuardCount = 0;
 };

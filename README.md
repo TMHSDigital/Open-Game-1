@@ -66,7 +66,7 @@ It is an early prototype, made by one developer, and every design decision, work
 | Jab, then straight (a one-two) | Left mouse | Right trigger |
 | Hook | Left mouse while moving left or right near an opponent | Right trigger with the left stick sideways |
 | Kick | F | RB / right shoulder |
-| Block (hold) | Right mouse | Left trigger |
+| Block (hold): high guard standing, body guard crouched | Right mouse | Left trigger |
 | Dodge | Q | X / left face button |
 | Jump, sprint, walk, crouch | Space, Left Shift, Left Alt, Left Ctrl | A, L3, LB, B |
 | First or third person | V | R3 |

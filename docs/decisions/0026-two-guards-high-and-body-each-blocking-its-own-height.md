@@ -20,12 +20,12 @@ The obvious fix, a guard that covers only the head, does not work alone: every s
 
 ## Consequences
 
-- A body kick against a high guard now lands, reduced, as #80 asks. A body punch against a high guard does too, so against today's strikes, which all go to the body, the body guard is the one that blocks. The high guard pays off when strikes can go high, which this decision does not add.
+- A body kick against a high guard now lands, reduced, as #80 asks. So does any strike whose contact is below the split. A punch that meets the forearms of a high guard is still blocked, because that contact is above the split.
 - Blocking now asks the player to read the height of the attack and crouch for body shots, which is more to learn and more to show in the controls and the HUD.
 - Crouched movement is slower, so the body guard is held at crouch speed. That is the cost of choosing it.
-- Every block test (the defence tests, the `fight` play-test's block segments) must say which guard it holds. The scripted blocker in the `fight` scenario holds the body guard, because the opponent's strikes go to the body.
+- Every block test (the defence tests, the `fight` play-test's block segments) must say which guard it holds. Found when it was built: the opponent's punches meet the forearms of a high guard, so their contact is above the split and the high guard still blocks them. The `fight` scenario's blocker keeps the high guard. A crouched player is mostly missed altogether, because the authored strikes are not steered down to a crouched target, so the scenario's body guard segment only records what happens.
 - The body guard has no clip of its own yet. The fists are steered to it as the high guard's were before its clip (decision 0025). A clip can come later through the strike pipeline.
-- Four values join the Defence tuning group: `GuardSplitBone`, `BlockOffHeightAbsorb`, `BlockOffHeightAbsorbFar` and `BlockOffHeightFalloff`.
+- Three values join the Defence tuning group (`BlockOffHeightAbsorb`, `BlockOffHeightAbsorbFar`, `BlockOffHeightFalloff`), and the guard component gains `GuardSplitBone` and the body guard's fist placement.
 
 ## Alternatives
 

@@ -503,6 +503,21 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Defence", meta = (UIMin = "0", UIMax = "180", Units = "deg"))
 	float BlockAngle = 70.f;
 
+	/**
+	 * A hit from in front at the height the guard does not cover (decision 0026) lands, but the guard
+	 * takes this share of BlockAbsorb of it right at the split between the heights, 0 to 1.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Defence", meta = (UIMin = "0", UIMax = "1"))
+	float BlockOffHeightAbsorb = 0.7f;
+
+	/** ... falling to this share of BlockAbsorb at BlockOffHeightFalloff from the split and beyond, 0 to 1. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Defence", meta = (UIMin = "0", UIMax = "1"))
+	float BlockOffHeightAbsorbFar = 0.25f;
+
+	/** How far from the split, cm, the off-height share falls from BlockOffHeightAbsorb to BlockOffHeightAbsorbFar. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Defence", meta = (UIMin = "1", UIMax = "100", Units = "cm"))
+	float BlockOffHeightFalloff = 35.f;
+
 	/** With the guard up, movement is at most this share of a jog. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Defence", meta = (UIMin = "0.1", UIMax = "1"))
 	float BlockSpeedScale = 0.5f;

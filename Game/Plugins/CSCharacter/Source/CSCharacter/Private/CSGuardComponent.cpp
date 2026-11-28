@@ -81,10 +81,69 @@ bool UCSGuardComponent::IsInFront(const FVector& Facing, const FVector& ToFrom, 
 	return FVector::DotProduct(Flat, Ahead) >= FMath::Cos(FMath::DegreesToRadians(FMath::Clamp(AngleDegrees, 0.f, 180.f)));
 }
 
-bool UCSGuardComponent::Covers(const FVector& From) const
+ECSGuardHeight UCSGuardComponent::GetGuardHeight() const
+{
+	if (!IsGuardUp())
+	{
+		return ECSGuardHeight::None;
+	}
+	const ACSCharacter* Character = GetCharacter();
+	return Character && Character->bIsCrouched ? ECSGuardHeight::Body : ECSGuardHeight::High;
+}
+
+float UCSGuardComponent::GetSplitHeight() const
 {
 	const ACSCharacter* Character = GetCharacter();
-	return Character && IsGuardUp() && IsInFront(Character->GetActorForwardVector(), From - Character->GetActorLocation(), GetTuning().BlockAngle);
+	if (!Character)
+	{
+		return 0.f;
+	}
+	const USkeletalMeshComponent* Body = Character->GetMesh();
+	if (Body && Body->GetBoneIndex(GuardSplitBone) != INDEX_NONE)
+	{
+		return float(Body->GetSocketLocation(GuardSplitBone).Z);
+	}
+	return float(Character->GetActorLocation().Z);
+}
+
+float UCSGuardComponent::OffHeightShare(float Distance, float Near, float Far, float Falloff)
+{
+	const float Alpha = Falloff > 0.f ? FMath::Clamp(FMath::Abs(Distance) / Falloff, 0.f, 1.f) : 1.f;
+	return FMath::Clamp(FMath::Lerp(Near, Far, Alpha), 0.f, 1.f);
+}
+
+float UCSGuardComponent::Absorbs(const FVector& From, const FVector& HitPoint, bool& bOutBlocked) const
+{
+	bOutBlocked = false;
+	const ACSCharacter* Character = GetCharacter();
+	const ECSGuardHeight Height = GetGuardHeight();
+	if (!Character || Height == ECSGuardHeight::None)
+	{
+		return 0.f;
+	}
+	const UCSMovementTuning& T = GetTuning();
+	if (!IsInFront(Character->GetActorForwardVector(), From - Character->GetActorLocation(), T.BlockAngle))
+	{
+		return 0.f;
+	}
+	const float Absorb = FMath::Clamp(T.BlockAbsorb, 0.f, 1.f);
+	// Above the split for the high guard, below it for the body guard: positive means past the
+	// split on the side the guard does not cover.
+	const float Above = float(HitPoint.Z) - GetSplitHeight();
+	const float Past = Height == ECSGuardHeight::High ? -Above : Above;
+	if (Past <= 0.f)
+	{
+		bOutBlocked = true;
+		return Absorb;
+	}
+	return Absorb * OffHeightShare(Past, T.BlockOffHeightAbsorb, T.BlockOffHeightAbsorbFar, T.BlockOffHeightFalloff);
+}
+
+bool UCSGuardComponent::Covers(const FVector& From, const FVector& HitPoint) const
+{
+	bool bBlocked = false;
+	Absorbs(From, HitPoint, bBlocked);
+	return bBlocked;
 }
 
 bool UCSGuardComponent::IsDodging() const
@@ -207,10 +266,14 @@ void UCSGuardComponent::DriveFists(float DeltaTime)
 	{
 		return;
 	}
-	// The facing (the aim in a combat stance): the guard is in front of the face, whichever way the legs go.
+	// The facing (the aim in a combat stance): the guard is in front of the face (or the ribs, for the
+	// body guard), whichever way the legs go.
 	const FVector Ahead = Character->GetActorForwardVector().GetSafeNormal2D();
 	const FVector Right = FVector::CrossProduct(FVector::UpVector, Ahead);
-	const FVector Head = Body->GetSocketLocation(HeadBone);
+	const bool bBodyGuard = GetGuardHeight() == ECSGuardHeight::Body && Body->GetBoneIndex(GuardSplitBone) != INDEX_NONE;
+	const FVector Centre = bBodyGuard
+		? Body->GetSocketLocation(GuardSplitBone) + Ahead * BodyGuardForward - FVector(0.f, 0.f, BodyGuardDrop)
+		: Body->GetSocketLocation(HeadBone) + Ahead * GuardForward - FVector(0.f, 0.f, GuardDrop);
 	for (int32 Index = 0; Index < 2; ++Index)
 	{
 		// Index 0 is the right hand (the strike component's order).
@@ -224,7 +287,7 @@ void UCSGuardComponent::DriveFists(float DeltaTime)
 			continue;
 		}
 		const float Side = Index == 0 ? GuardSide : -GuardSide;
-		const FVector Goal = Head + Ahead * GuardForward + Right * Side - FVector(0.f, 0.f, GuardDrop);
+		const FVector Goal = Centre + Right * Side;
 		const FVector Hand = Body->GetSocketLocation(Strike->HandBones[Index]);
 		Fist->SetLinearVelocity(UCSStrikeComponent::ComputeDriveVelocity(Hand, Goal, DeltaTime, GuardSpeed, Character->GetVelocity()), false);
 	}

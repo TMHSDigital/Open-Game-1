@@ -505,12 +505,15 @@ namespace CSPlaytestScenarios
 	}
 
 	/** What the player does against an opponent in a fight step. */
-	enum class EDefend : uint8 { Stand, Block, Dodge, Trade };
+	/** Block: the high guard (its punches meet the forearms); BlockBody: the body guard, crouched (decision 0026). */
+	enum class EDefend : uint8 { Stand, Block, BlockBody, Dodge, Trade };
 
 	/** The run's counts at the start of a fight step, to note what happened during it. */
 	struct FFightCounts
 	{
 		int32 Theirs = 0, TheirsLanded = 0, TheirsBlocked = 0, Mine = 0, MineLanded = 0, Dodges = 0;
+		/** The player's guard count of hits it took a share of at the height it does not cover. */
+		int32 UnderGuard = 0;
 		/** The player's lowest stamina share during the step: a guard that ran dry lets punches through. */
 		float LowestStamina = 1.f;
 		void Take(const FCSRunStats& S)
@@ -534,7 +537,7 @@ namespace CSPlaytestScenarios
 
 	/**
 	 * A fight step: the player stands Distance from a dummy that fights back and, facing it, does
-	 * what Defend says: nothing, holds the block, dodges back late in each wind-up, or blocks and
+	 * what Defend says: nothing, holds the high guard or the body guard (crouched), dodges back late in each wind-up, or blocks and
 	 * punches back while the opponent recovers.
 	 */
 	FCSPlaytestStep Fight(const TCHAR* Label, float Seconds, EDefend Defend, ECSReviewCamera Camera = ECSReviewCamera::Side)
@@ -544,7 +547,7 @@ namespace CSPlaytestScenarios
 		Step.Seconds = Seconds;
 		Step.Camera = Camera;
 		TSharedRef<FFightCounts> Before = MakeShared<FFightCounts>();
-		Step.OnStart = [Before](const FCtx& C)
+		Step.OnStart = [Before, Defend](const FCtx& C)
 		{
 			C.PlaceAtDummy(300.f, 0.f);
 			// A punch it was throwing at where the player stood before is not part of this segment.
@@ -557,8 +560,11 @@ namespace CSPlaytestScenarios
 			}
 			if (ACSCharacter* Self = C.Player())
 			{
-				Self->SetGait(ECSGait::Jog);
+				// The body guard is the block held crouched (decision 0026).
+				Self->SetGait(Defend == EDefend::BlockBody ? ECSGait::Crouch : ECSGait::Jog);
 			}
+			const ACSCharacter* Player = C.Player();
+			Before->UnderGuard = Player && Player->GetGuard() ? Player->GetGuard()->GetUnderGuardCount() : 0;
 			if (const UCSRunDirector* Director = C.Mode ? C.Mode->GetRunDirector() : nullptr)
 			{
 				Before->Take(Director->GetStats());
@@ -582,6 +588,7 @@ namespace CSPlaytestScenarios
 			switch (Defend)
 			{
 			case EDefend::Block:
+			case EDefend::BlockBody:
 				Guard->SetBlockHeld(true);
 				break;
 			case EDefend::Dodge:
@@ -612,9 +619,12 @@ namespace CSPlaytestScenarios
 		Step.OnEnd = [Before, Defend](const FCtx& C)
 		{
 			const bool bHasStamina = Before->LowestStamina > 0.05f;
+			int32 UnderGuard = 0;
 			if (ACSCharacter* Self = C.Player(); Self && Self->GetGuard())
 			{
+				UnderGuard = Self->GetGuard()->GetUnderGuardCount() - Before->UnderGuard;
 				Self->GetGuard()->SetBlockHeld(false);
+				Self->SetGait(ECSGait::Jog);
 			}
 			const UCSRunDirector* Director = C.Mode ? C.Mode->GetRunDirector() : nullptr;
 			if (!Director)
@@ -630,9 +640,18 @@ namespace CSPlaytestScenarios
 			C.Note(TEXT("dodges"), float(S.Dodges - Before->Dodges));
 			C.Note(TEXT("punches"), FString::Printf(TEXT("%d of %d landed"), S.PunchesLanded - Before->MineLanded, S.PunchesThrown - Before->Mine));
 			C.Check(TEXT("the opponent attacked"), Thrown > 0);
-			if ((Defend == EDefend::Block || Defend == EDefend::Dodge) && bHasStamina)
+			if (Defend == EDefend::Block || Defend == EDefend::BlockBody)
+			{
+				C.Note(TEXT("under the guard"), float(UnderGuard));
+			}
+			if (Defend == EDefend::Dodge && bHasStamina)
 			{
 				C.Check(TEXT("none of their punches landed"), Landed == 0);
+			}
+			if ((Defend == EDefend::Block || Defend == EDefend::BlockBody) && bHasStamina)
+			{
+				// A strike under the guard's height lands, reduced (decision 0026); nothing gets past it untouched.
+				C.Check(TEXT("every strike that landed went under the guard, reduced"), Landed <= UnderGuard);
 			}
 		};
 		return Step;
@@ -847,6 +866,8 @@ namespace CSPlaytestScenarios
 		Steps.Add(SetUpRun(1, 350.f, true, 0.7f));
 		Steps.Add(Fight(TEXT("it closes in and punches; the player stands"), 8.f, EDefend::Stand));
 		Steps.Add(Fight(TEXT("the player holds the block"), 8.f, EDefend::Block));
+		// Notes only: crouched, its strikes mostly pass over (they are not steered down to a crouched target).
+		Steps.Add(Fight(TEXT("the player holds the body guard, crouched"), 8.f, EDefend::BlockBody));
 		Steps.Add(Fight(TEXT("the player dodges back on the tell"), 8.f, EDefend::Dodge));
 		Steps.Add(Fight(TEXT("block, and punch back while it recovers"), 10.f, EDefend::Trade));
 		Steps.Add(Fight(TEXT("blocking, the player's camera"), 6.f, EDefend::Block, ECSReviewCamera::Player));

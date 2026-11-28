@@ -1147,11 +1147,13 @@ ECSContactResult UCSPhysicsBodyComponent::ReceiveContact(AActor* OtherActor, FNa
 	{
 		return ECSContactResult::None;
 	}
-	// The guard takes most of a hit from in front; what is left still rocks the body. Its share is
-	// taken off the velocity change after the ceiling, so a guard always helps, however big the hit.
+	// The guard takes most of a hit from in front at its own height, and a smaller share of one at
+	// the other height (decision 0026); what is left still rocks the body. Its share is taken off the
+	// velocity change after the ceiling, so a guard always helps, however big the hit.
 	UCSGuardComponent* Guard = Character->GetGuard();
-	const bool bBlocked = Guard && Guard->Covers(OtherLocation);
-	const FVector Change = bBlocked ? Full * (1.f - FMath::Clamp(T.BlockAbsorb, 0.f, 1.f)) : Full;
+	bool bBlocked = false;
+	const float Absorbed = Guard ? Guard->Absorbs(OtherLocation, ImpactPoint, bBlocked) : 0.f;
+	const FVector Change = Full * (1.f - Absorbed);
 	FName BodyBone = FindBodyBone(Bone);
 	if (BodyBone == NAME_None)
 	{
@@ -1200,6 +1202,15 @@ ECSContactResult UCSPhysicsBodyComponent::ReceiveContact(AActor* OtherActor, FNa
 	{
 		ApplyImpulseAtBone(BodyBone, Change * GetBodyMass());
 		Result = bRagdolls ? ECSContactResult::Ragdoll : ECSContactResult::Stagger;
+		// A guard at the other height took some of it: that costs stamina too.
+		if (Absorbed > 0.f && Guard)
+		{
+			Guard->NoteUnderGuard();
+			if (UCSStaminaComponent* Stamina = State != ECSBodyState::Recovering ? Character->GetStamina() : nullptr)
+			{
+				Stamina->Spend(float((Full - Change).Size()) * T.BlockStaminaCost);
+			}
+		}
 	}
 	FCSContactRecord Contact;
 	Contact.Time = Now;

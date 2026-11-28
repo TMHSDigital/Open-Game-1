@@ -79,6 +79,12 @@ bool FCSDefenceRulesTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Behind is not"), UCSGuardComponent::IsInFront(Ahead, FVector(-100.f, 0.f, 0.f), 70.f));
 	TestTrue(TEXT("Right on top: taken by the guard"), UCSGuardComponent::IsInFront(Ahead, FVector(0.f, 0.f, 30.f), 70.f));
 
+	// Off its height a guard takes a share that falls from Near at the split to Far (decision 0026).
+	TestEqual(TEXT("At the split, the near share"), UCSGuardComponent::OffHeightShare(0.f, 0.7f, 0.25f, 35.f), 0.7f, 1.e-4f);
+	TestEqual(TEXT("Halfway, halfway between"), UCSGuardComponent::OffHeightShare(17.5f, 0.7f, 0.25f, 35.f), 0.475f, 1.e-4f);
+	TestEqual(TEXT("At the falloff and past it, the far share"), UCSGuardComponent::OffHeightShare(80.f, 0.7f, 0.25f, 35.f), 0.25f, 1.e-4f);
+	TestEqual(TEXT("No falloff: the far share at once"), UCSGuardComponent::OffHeightShare(1.f, 0.7f, 0.25f, 0.f), 0.25f, 1.e-4f);
+
 	// The run setup: whether the dummies fight back, and their wind-up.
 	FCSRunSetup Setup;
 	TestEqual(TEXT("Dummies stand still by default"), Setup.Opponents, ECSRunOpponents::StandStill);
@@ -121,7 +127,7 @@ bool FCSDefenceRulesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("And the blocked hits taken"), Summary.Contains(TEXT("1 blocked)")));
 
 	// The new tuning has ranges, so the tuning tab shows it.
-	for (const TCHAR* Field : {TEXT("BlockAbsorb"), TEXT("BlockAngle"), TEXT("BlockSpeedScale"), TEXT("DodgeSpeed"), TEXT("DodgeSeconds"), TEXT("DodgeCooldownSeconds")})
+	for (const TCHAR* Field : {TEXT("BlockAbsorb"), TEXT("BlockAngle"), TEXT("BlockOffHeightAbsorb"), TEXT("BlockOffHeightAbsorbFar"), TEXT("BlockOffHeightFalloff"), TEXT("BlockSpeedScale"), TEXT("DodgeSpeed"), TEXT("DodgeSeconds"), TEXT("DodgeCooldownSeconds")})
 	{
 		TestNotNull(FString::Printf(TEXT("%s has a tuning range"), Field), CSTuning::FindRow(Field));
 	}
@@ -149,11 +155,16 @@ bool FCSDefenceBlockAndDodgeTest::RunTest(const FString& Parameters)
 		}
 		const UCSMovementTuning& T = Player->GetActiveTuning();
 		const FVector Chest = Player->GetMesh()->GetSocketLocation(TEXT("spine_03"));
+		const FVector Head = Player->GetMesh()->GetSocketLocation(TEXT("head"));
 		const FVector Ahead = Player->GetActorForwardVector();
-		// A punch-sized hit: 14 kg at 600 cm/s from 40 cm away.
-		auto Hit = [&](const FVector& From, AActor* Source)
+		// A punch-sized hit: 14 kg at 600 cm/s from 40 cm away, to the chest (below the guard split) or the head.
+		auto HitAt = [&](const FVector& Point, FName Bone, const FVector& From)
 		{
-			return Body->ReceiveContact(Source, TEXT("spine_03"), (Chest - From).GetSafeNormal() * 600.f, 14.f, From, Chest, 1.f, true);
+			return Body->ReceiveContact(nullptr, Bone, (Point - From).GetSafeNormal() * 600.f, 14.f, From, Point, 1.f, true);
+		};
+		auto Hit = [&](const FVector& From, AActor*)
+		{
+			return HitAt(Chest, TEXT("spine_03"), From);
 		};
 		switch (Run->Stage)
 		{
@@ -162,12 +173,12 @@ bool FCSDefenceBlockAndDodgeTest::RunTest(const FString& Parameters)
 			TestFalse(TEXT("The guard is down until the block is held"), Guard->IsGuardUp());
 			Guard->SetBlockHeld(true);
 			TestTrue(TEXT("Held, it is up"), Guard->IsGuardUp());
-			const ECSContactResult Front = Hit(Chest + Ahead * 40.f, nullptr);
-			TestEqual(TEXT("A hit from in front is blocked"), Front, ECSContactResult::Blocked);
-			const float Blocked = Body->GetLastContact().VelocityChange;
+			TestEqual(TEXT("Standing, it is the high guard"), Guard->GetGuardHeight(), ECSGuardHeight::High);
+			TestTrue(TEXT("The head is above the split, the chest below"), Head.Z > Guard->GetSplitHeight() && Chest.Z < Guard->GetSplitHeight());
+			const ECSContactResult Front = HitAt(Head, TEXT("head"), Head + Ahead * 40.f);
+			TestEqual(TEXT("A head hit from in front is blocked by the high guard"), Front, ECSContactResult::Blocked);
 			TestEqual(TEXT("The guard counted it"), Guard->GetBlockedCount(), 1);
 			Run->Next();
-			Run->Start = FVector(Blocked, 0.f, 0.f);
 			return false;
 		}
 		case 1:
@@ -176,13 +187,11 @@ bool FCSDefenceBlockAndDodgeTest::RunTest(const FString& Parameters)
 			{
 				return false; // settle from the last hit
 			}
-			const ECSContactResult Back = Hit(Chest - Ahead * 40.f, nullptr);
-			TestEqual(TEXT("A hit from behind gets through the guard"), Back, ECSContactResult::Stagger);
-			const float Full = Body->GetLastContact().VelocityChange;
-			AddInfo(FString::Printf(TEXT("Blocked %.0f cm/s, through the guard %.0f cm/s"), Run->Start.X, Full));
-			TestTrue(TEXT("The guard took about BlockAbsorb of it"), FMath::IsNearlyEqual(Run->Start.X, Full * (1.f - T.BlockAbsorb), Full * 0.1f));
-			Guard->SetBlockHeld(false);
-			TestFalse(TEXT("Let go, the guard is down"), Guard->IsGuardUp());
+			const ECSContactResult Body1 = Hit(Chest + Ahead * 40.f, nullptr);
+			TestEqual(TEXT("A body hit from in front lands through the high guard (decision 0026)"), Body1, ECSContactResult::Stagger);
+			TestEqual(TEXT("And is not counted as blocked"), Guard->GetBlockedCount(), 1);
+			Run->Start.Y = Body->GetLastContact().VelocityChange;
+			Player->SetGait(ECSGait::Crouch);
 			Run->Next();
 			return false;
 		}
@@ -192,11 +201,43 @@ bool FCSDefenceBlockAndDodgeTest::RunTest(const FString& Parameters)
 			{
 				return false;
 			}
-			TestEqual(TEXT("Without the guard a hit from in front staggers"), Hit(Chest + Ahead * 40.f, nullptr), ECSContactResult::Stagger);
+			TestEqual(TEXT("Crouched with the block held, it is the body guard"), Guard->GetGuardHeight(), ECSGuardHeight::Body);
+			const ECSContactResult Front = Hit(Chest + Ahead * 40.f, nullptr);
+			TestEqual(TEXT("A body hit from in front is blocked by the body guard"), Front, ECSContactResult::Blocked);
+			Run->Start.X = Body->GetLastContact().VelocityChange;
+			Player->SetGait(ECSGait::Jog);
 			Run->Next();
 			return false;
 		}
 		case 3:
+		{
+			if (Run->Waited() < 1.0)
+			{
+				return false;
+			}
+			TestEqual(TEXT("Standing again, the high guard"), Guard->GetGuardHeight(), ECSGuardHeight::High);
+			const ECSContactResult Back = Hit(Chest - Ahead * 40.f, nullptr);
+			TestEqual(TEXT("A hit from behind gets through the guard"), Back, ECSContactResult::Stagger);
+			const float Full = Body->GetLastContact().VelocityChange;
+			AddInfo(FString::Printf(TEXT("Blocked %.0f cm/s, through the high guard %.0f cm/s, from behind %.0f cm/s"), Run->Start.X, Run->Start.Y, Full));
+			TestTrue(TEXT("The body guard took about BlockAbsorb of it"), FMath::IsNearlyEqual(Run->Start.X, Full * (1.f - T.BlockAbsorb), Full * 0.1f));
+			TestTrue(TEXT("The high guard took some of a body hit, less than a block"), Run->Start.Y > Run->Start.X * 1.1f && Run->Start.Y < Full * 0.95f);
+			Guard->SetBlockHeld(false);
+			TestFalse(TEXT("Let go, the guard is down"), Guard->IsGuardUp());
+			Run->Next();
+			return false;
+		}
+		case 4:
+		{
+			if (Run->Waited() < 1.0)
+			{
+				return false;
+			}
+			TestEqual(TEXT("Without the guard a hit from in front staggers"), Hit(Chest + Ahead * 40.f, nullptr), ECSContactResult::Stagger);
+			Run->Next();
+			return false;
+		}
+		case 5:
 		{
 			if (Run->Waited() < 1.2)
 			{
@@ -286,7 +327,9 @@ bool FCSDefenceFightScenarioTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Standing: at least one landed"), CountBefore(Stand, TEXT("landed")) >= 1);
 		const FString Block = Field(TEXT("the player holds the block"), TEXT("their punches"));
 		TestTrue(TEXT("Blocking: at least one was blocked"), CountBefore(Block, TEXT("blocked")) >= 1);
-		TestEqual(TEXT("Blocking: none landed"), CountBefore(Block, TEXT("landed")), 0);
+		// Under the high guard's height a strike lands, reduced (decision 0026): none gets past it untouched.
+		const float UnderGuard = FCString::Atof(*Field(TEXT("the player holds the block"), TEXT("under the guard")));
+		TestTrue(TEXT("Blocking: every strike that landed went under the guard"), float(CountBefore(Block, TEXT("landed"))) <= UnderGuard);
 		const FString Dodge = Field(TEXT("the player dodges back on the tell"), TEXT("their punches"));
 		TestTrue(TEXT("Dodging: the player dodged"), FCString::Atoi(*Field(TEXT("the player dodges back on the tell"), TEXT("dodges"))) >= 1);
 		TestTrue(TEXT("Dodging: at least one of its punches missed"), CountBefore(Dodge, TEXT("missed")) >= 1);
