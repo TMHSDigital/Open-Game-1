@@ -244,6 +244,15 @@ try {
     Set-Content $cl "# S`r`n`r`n1. One. *Done 2026-11-01.*`r`n2. Two. *Pending.*`r`n3. Three. *Blocked until the first build.*`r`n4. Four. *Done (depot exists); verify the OS.*`r`nNot an item. *Pending.*"
     $open = @(Get-OpenChecklistItems $cl)
     Check 'Checklist: open items are those not marked Done' ($open.Count -eq 2 -and $open[0] -match 'Two' -and $open[1] -match 'Three')
+    # The upload modes (one table, Get-UploadMode): what each one does.
+    $dev = Get-UploadMode 'dev'; $only = Get-UploadMode 'upload-only'; $dry = Get-UploadMode 'dry-run'; $pre = Get-UploadMode 'preview'
+    Check 'Modes: dev bumps, uploads, records and sets live' ($dev.Bump -and $dev.Steam -and $dev.Record -and $dev.SetLive -and $dev.RenderSetLive -and -not $dev.Preview -and -not $dev.GitWarnOnly)
+    Check 'Modes: upload-only bumps, uploads and records, never sets live' ($only.Bump -and $only.Steam -and $only.Record -and -not $only.SetLive -and -not $only.RenderSetLive -and -not $only.GitWarnOnly)
+    Check 'Modes: dry-run renders the set-live branch but never bumps, uploads or records' ($dry.RenderSetLive -and -not ($dry.Bump -or $dry.Steam -or $dry.Record -or $dry.SetLive) -and $dry.GitWarnOnly)
+    Check 'Modes: preview runs a SteamPipe preview and records nothing' ($pre.Steam -and $pre.Preview -and -not ($pre.Bump -or $pre.Record -or $pre.SetLive -or $pre.RenderSetLive) -and $pre.GitWarnOnly)
+    $refused = $false; try { Get-UploadMode 'status' | Out-Null } catch { $refused = $true }
+    Check 'Modes: status is not an upload mode' $refused
+
     # The fixture tools/tests/test_session.py also reads: the Python copy of the rule (og session) must agree.
     $fixtures = Join-Path $realRoot 'tools/tests/fixtures'
     $shared = @(Get-OpenChecklistItems (Join-Path $fixtures 'setup-checklist.md'))

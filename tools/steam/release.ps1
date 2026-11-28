@@ -301,6 +301,22 @@ function Get-SteamBranchBuilds([string[]]$Lines) {
     $result
 }
 
+# The upload modes in one place. Bump: ProjectVersion is bumped and committed. Steam: steamcmd runs.
+# RenderSetLive: the app VDF names the branch to set live (dry-run renders it to show it). Preview:
+# a SteamPipe preview build (nothing uploaded). Record: the ledger row, GitHub release and so on.
+# SetLive: the build is recorded as live on the branch. GitWarnOnly: gates 1-3 warn instead of stop.
+$UploadModes = [ordered]@{
+    'dev'         = [pscustomobject]@{ Bump = $true;  Steam = $true;  RenderSetLive = $true;  Preview = $false; Record = $true;  SetLive = $true;  GitWarnOnly = $false }
+    'upload-only' = [pscustomobject]@{ Bump = $true;  Steam = $true;  RenderSetLive = $false; Preview = $false; Record = $true;  SetLive = $false; GitWarnOnly = $false }
+    'dry-run'     = [pscustomobject]@{ Bump = $false; Steam = $false; RenderSetLive = $true;  Preview = $false; Record = $false; SetLive = $false; GitWarnOnly = $true }
+    'preview'     = [pscustomobject]@{ Bump = $false; Steam = $true;  RenderSetLive = $false; Preview = $true;  Record = $false; SetLive = $false; GitWarnOnly = $true }
+}
+
+function Get-UploadMode([string]$Name) {
+    if (-not $UploadModes.Contains($Name)) { throw "'$Name' is not an upload mode ($($UploadModes.Keys -join ', '))." }
+    $UploadModes[$Name]
+}
+
 if ($MyInvocation.InvocationName -eq '.') { return }   # Dot-sourced by the test: functions only.
 
 # --- Main ------------------------------------------------------------------------------------------
@@ -353,15 +369,20 @@ function Protect-SteamOutput([string]$Line) {
     $Line -replace '\[U:1:\d+\]', '[U:1:****]'
 }
 
+# The one way steamcmd is started: the real exe, or the test's fake .ps1 through pwsh.
+function Get-SteamCmdLaunch([string[]]$SteamArgs) {
+    if ($SteamCmd -like '*.ps1') { return [pscustomobject]@{ Exe = 'pwsh'; Args = @('-NoProfile', '-File', $SteamCmd) + @($SteamArgs) } }
+    [pscustomobject]@{ Exe = $SteamCmd; Args = @($SteamArgs) }
+}
+
 # Runs steamcmd. The console and the log file get masked lines; the caller gets the raw lines in
 # memory only, to parse the BuildID and ERROR! lines.
 function Invoke-SteamCmd([string[]]$SteamArgs, [string]$Log) {
     $lines = [System.Collections.Generic.List[string]]::new()
     $shown = [System.Collections.Generic.List[string]]::new()
-    $exe = $SteamCmd; $pre = @()
-    if ($SteamCmd -like '*.ps1') { $exe = 'pwsh'; $pre = @('-NoProfile', '-File', $SteamCmd) }
-    $all = @($pre) + @($SteamArgs)
-    & $exe @all 2>&1 | ForEach-Object { $s = "$_"; $m = Protect-SteamOutput $s; Write-Host $m; $lines.Add($s); $shown.Add($m) }
+    $launch = Get-SteamCmdLaunch $SteamArgs
+    $all = $launch.Args
+    & $launch.Exe @all 2>&1 | ForEach-Object { $s = "$_"; $m = Protect-SteamOutput $s; Write-Host $m; $lines.Add($s); $shown.Add($m) }
     $code = $LASTEXITCODE
     if ($Log) {
         New-Item -ItemType Directory -Force -Path (Split-Path $Log) | Out-Null
@@ -417,8 +438,9 @@ function Show-Usage {
 }
 
 function Invoke-Upload {
-    $realUpload = $Mode -in 'dev', 'upload-only'
-    $gitWarnOnly = $Mode -in 'dry-run', 'preview'
+    $m = Get-UploadMode $Mode
+    $realUpload = $m.Bump
+    $gitWarnOnly = $m.GitWarnOnly
     $iniPath = Join-Path $RepoDir 'Game\Config\DefaultGame.ini'
     $ledger = Read-Ledger $LedgerPath
 
@@ -551,8 +573,8 @@ function Invoke-Upload {
         DESC         = $desc -replace '["\\{}]', ''
         CONTENT_ROOT = ConvertTo-VdfPath $staging -Folder
         BUILD_OUTPUT = ConvertTo-VdfPath (Join-Path $WorkDir 'output') -Folder
-        SETLIVE      = $(if ($Mode -in 'dev', 'dry-run') { $Branch } else { '' })
-        PREVIEW      = $(if ($Mode -eq 'preview') { '1' } else { '0' })
+        SETLIVE      = $(if ($m.RenderSetLive) { $Branch } else { '' })
+        PREVIEW      = $(if ($m.Preview) { '1' } else { '0' })
         DEPOT_VDF    = ConvertTo-VdfPath $depotVdf
     }
     $templates = Join-Path $RepoDir 'steam\templates'
@@ -561,7 +583,7 @@ function Invoke-Upload {
     Write-Host "Rendered $appVdf (SetLive '$($values.SETLIVE)', Preview $($values.PREVIEW))."
 
     $steamLine = "& '$SteamCmd' +login `$env:STEAM_BUILD_ACCOUNT +run_app_build '$appVdf' +quit"
-    if ($Mode -eq 'dry-run') {
+    if (-not $m.Steam) {
         Write-Host ''
         Write-Host 'Dry run complete. Nothing was uploaded and ProjectVersion was not bumped.'
         Write-Host "The upload step would run: $steamLine"
@@ -602,14 +624,14 @@ function Invoke-Upload {
         throw $failure
     }
 
-    if ($Mode -eq 'preview') {
+    if (-not $m.Record) {
         Write-Host "Preview build $buildId finished: nothing uploaded. Manifest and logs in $(Join-Path $WorkDir 'output')."
         return
     }
 
     # --- Record: ledger, then GitHub -----------------------------------------------------------
     $now = Get-UtcNow
-    $setLive = $Mode -eq 'dev'
+    $setLive = $m.SetLive
     if ($setLive) {
         foreach ($row in $ledger.Rows) { if ($row.development_live_utc -and -not $row.development_replaced_utc) { $row.development_replaced_utc = $now } }
     }
@@ -697,10 +719,9 @@ function Invoke-Status {
 
 # steamcmd for status: output parsed, not echoed (it includes app details).
 function Invoke-SteamCmdQuiet([string[]]$SteamArgs) {
-    $exe = $SteamCmd; $pre = @()
-    if ($SteamCmd -like '*.ps1') { $exe = 'pwsh'; $pre = @('-NoProfile', '-File', $SteamCmd) }
-    $all = @($pre) + @($SteamArgs)
-    $lines = @(& $exe @all 2>&1 | ForEach-Object { "$_" })
+    $launch = Get-SteamCmdLaunch $SteamArgs
+    $all = $launch.Args
+    $lines = @(& $launch.Exe @all 2>&1 | ForEach-Object { "$_" })
     [pscustomobject]@{ Code = $LASTEXITCODE; Lines = $lines }
 }
 
