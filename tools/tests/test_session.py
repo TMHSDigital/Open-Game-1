@@ -114,6 +114,17 @@ def test_start_prints_open_setup_items(repo, capsys):
     assert "Create the app" not in out
 
 
+def test_open_setup_items_match_the_shared_fixture(tmp_path):
+    """The same fixture is read by tools/steam/test-release.ps1 for Get-OpenChecklistItems, so the
+    Python and PowerShell copies of the rule cannot drift apart unnoticed."""
+    fixtures = Path(__file__).parent / "fixtures"
+    (tmp_path / "docs/steam").mkdir(parents=True)
+    (tmp_path / "docs/steam/SETUP-CHECKLIST.md").write_bytes(
+        (fixtures / "setup-checklist.md").read_bytes())
+    expected = json.loads((fixtures / "setup-checklist.open.json").read_text("utf-8"))
+    assert session._open_setup_items(tmp_path) == expected
+
+
 def test_end_lists_commits_and_decisions(repo):
     session.start(repo, "Decide things", today=DAY)
     commit(repo, "feat: pick engine settings (OD-003)")

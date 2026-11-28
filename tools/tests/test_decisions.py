@@ -157,7 +157,8 @@ def test_sync_issues_creates_only_missing(tmp_path, monkeypatch):
                  "https://github.com/owner/repo/blob/main/docs/OPEN-DECISIONS.md"):
         assert part in body
     assert "decision" in creates[0]
-    assert stub.with_prefix("label", "create")  # label was missing
+    assert len(stub.with_prefix("label", "create")) == 1  # label was missing
+    assert len(stub.with_prefix("label", "list")) == 1  # looked up once (_label_exists)
     rows = {r.id: r.issue for r in parse_open(
         (repo / "docs" / "OPEN-DECISIONS.md").read_text(encoding="utf-8"))}
     assert rows == {"OD-001": 11, "OD-002": 101, "OD-003": 31}

@@ -296,12 +296,20 @@ def _decision_issues(slug: str | None) -> list[dict]:
     return json.loads(out or "[]")
 
 
-def _ensure_label(slug: str | None) -> None:
+def _label_exists(slug: str | None) -> bool:
     names = {x["name"] for x in json.loads(gh._gh(["label", "list", "--limit", "200", "--json",
                                                    "name", *_repo_flag(slug)]) or "[]")}
-    if LABEL not in names:
-        gh._gh(["label", "create", LABEL, "--color", LABEL_COLOR,
-                "--description", LABEL_DESC, *_repo_flag(slug)])
+    return LABEL in names
+
+
+def _create_label(slug: str | None) -> None:
+    gh._gh(["label", "create", LABEL, "--color", LABEL_COLOR,
+            "--description", LABEL_DESC, *_repo_flag(slug)])
+
+
+def _ensure_label(slug: str | None) -> None:
+    if not _label_exists(slug):
+        _create_label(slug)
 
 
 def _doc_link(slug: str | None) -> str:
@@ -369,12 +377,10 @@ def sync_issues(repo: Path, dry_run: bool = False) -> list[str]:
                 _write_doc(repo, rows, resolved, slug)
             continue
         if not labelled:
-            names = {x["name"] for x in json.loads(gh._gh(
-                ["label", "list", "--limit", "200", "--json", "name", *_repo_flag(slug)]) or "[]")}
-            if LABEL not in names:
+            if not _label_exists(slug):
                 actions.append(f"label {LABEL!r}: {'would create' if dry_run else 'created'}")
                 if not dry_run:
-                    _ensure_label(slug)
+                    _create_label(slug)
             labelled = True
         if dry_run:
             actions.append(f"{r.id}: would create Issue {_issue_title(r)!r}")

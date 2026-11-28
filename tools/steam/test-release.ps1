@@ -244,6 +244,11 @@ try {
     Set-Content $cl "# S`r`n`r`n1. One. *Done 2026-11-01.*`r`n2. Two. *Pending.*`r`n3. Three. *Blocked until the first build.*`r`n4. Four. *Done (depot exists); verify the OS.*`r`nNot an item. *Pending.*"
     $open = @(Get-OpenChecklistItems $cl)
     Check 'Checklist: open items are those not marked Done' ($open.Count -eq 2 -and $open[0] -match 'Two' -and $open[1] -match 'Three')
+    # The fixture tools/tests/test_session.py also reads: the Python copy of the rule (og session) must agree.
+    $fixtures = Join-Path $realRoot 'tools/tests/fixtures'
+    $shared = @(Get-OpenChecklistItems (Join-Path $fixtures 'setup-checklist.md'))
+    $expected = @(Get-Content -Raw (Join-Path $fixtures 'setup-checklist.open.json') | ConvertFrom-Json)
+    Check 'Checklist: the shared fixture gives the same open items as og session' (($shared -join "`n") -ceq ($expected -join "`n")) ($shared -join "`n")
 
     $stage = Join-Path $tmp 'unit-stage'
     New-Item -ItemType Directory -Force -Path $stage | Out-Null
