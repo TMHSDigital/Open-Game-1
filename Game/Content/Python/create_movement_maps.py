@@ -45,6 +45,8 @@ import math
 
 import unreal
 
+import cs_editor
+
 PLANE_MAP = "/Game/Maps/L_Plane"
 GYM_MAP = "/Game/Maps/L_MovementGym"
 MATERIAL_DIR = "/Game/Maps/Materials"
@@ -62,7 +64,6 @@ LINE_COLOR = (0.12, 0.12, 0.12)
 OBSTACLE_COLOR = (0.45, 0.44, 0.42)
 MARKER_COLOR = (0.8, 0.8, 0.8)
 
-SKY_INTENSITY = 2.0
 
 RAMP_RISE = 200.0
 RAMP_WIDTH = 400.0
@@ -177,14 +178,7 @@ def build_instance(name, parent, base_color):
 
 # ----- Actors ---------------------------------------------------------------------------------
 
-def spawn(actor_class, label, location, rotation=None, folder="Map"):
-    actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-    actor = actors.spawn_actor_from_class(actor_class, location, rotation or unreal.Rotator())
-    if actor is None:
-        raise RuntimeError("Could not spawn " + label)
-    actor.set_actor_label(label)
-    actor.set_folder_path(folder)
-    return actor
+spawn = cs_editor.spawn
 
 
 def spawn_box(label, center, size, material, rotation=None, folder="Gym", tags=(), collision=True):
@@ -217,18 +211,7 @@ def build_plane_and_sky(floor_material):
     """The shared base of both maps: the 1 km floor (top at z = 0, tag Floor), sky and sun."""
     spawn_box("Floor", (0, 0, -50), (PLANE_SIZE_CM, PLANE_SIZE_CM, 100), floor_material, folder="Map", tags=("Floor",))
 
-    spawn(unreal.SkyAtmosphere, "SkyAtmosphere", unreal.Vector(0, 0, 0))
-    sky = spawn(unreal.SkyLight, "SkyLight", unreal.Vector(0, 0, 300))
-    sky.light_component.set_editor_property("real_time_capture", True)
-    sky.light_component.set_mobility(unreal.ComponentMobility.MOVABLE)
-    # Sky fill at SKY_INTENSITY: at the engine default (1) shadows lit only by the sky read as saturated
-    # navy, and the owner's head shadow on the chest in first person looked like a hole.
-    sky.light_component.set_editor_property("intensity", SKY_INTENSITY)
-    spawn(unreal.ExponentialHeightFog, "HeightFog", unreal.Vector(0, 0, 0))
-    sun = spawn(unreal.DirectionalLight, "Sun", unreal.Vector(0, 0, 500), unreal.Rotator(roll=0, pitch=-45, yaw=30))
-    sun.light_component.set_editor_property("atmosphere_sun_light", True)
-    sun.light_component.set_mobility(unreal.ComponentMobility.MOVABLE)
-    sun.light_component.set_editor_property("intensity", 10.0)
+    cs_editor.build_sky_and_sun("Map")
 
 
 def spawn_player_start(location, yaw):
@@ -238,27 +221,11 @@ def spawn_player_start(location, yaw):
 
 
 def new_map(path):
-    """Opens an empty level at path. An existing map is loaded and every actor in it destroyed:
-    deleting a map package in the commandlet leaves it registered, and new_level then refuses the
-    path, so the map is emptied in place instead. The result is the same as a new level."""
-    levels = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
-    if unreal.EditorAssetLibrary.does_asset_exist(path):
-        if not levels.load_level(path):
-            raise RuntimeError("Could not load " + path)
-        actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-        doomed = [a for a in actors.get_all_level_actors() if not isinstance(a, unreal.WorldSettings)]
-        if doomed and not actors.destroy_actors(doomed):
-            raise RuntimeError("Could not empty " + path)
-        log("emptied %s (%d actors)" % (path, len(doomed)))
-    elif not levels.new_level(path):
-        raise RuntimeError("Could not create " + path)
+    cs_editor.new_map(path, log)
 
 
 def save_map(path):
-    levels = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
-    if not levels.save_current_level():
-        raise RuntimeError("Could not save " + path)
-    log("saved " + path)
+    cs_editor.save_map(path, log)
 
 
 def ramp_to_platform(label, x0, y, angle_deg, rise, width, material, tags=(), platform_length=PLATFORM_LENGTH):
@@ -396,10 +363,7 @@ def build_launcher(marker):
     spawn_text("Launcher_Label", "Ball launcher: stand on the square", (stand_x - 60, y, 40), size=30, folder="Gym/Launcher")
 
 
-def delete_if_exists(path):
-    assets = unreal.EditorAssetLibrary
-    if assets.does_asset_exist(path) and not assets.delete_asset(path):
-        raise RuntimeError("Could not delete existing " + path)
+delete_if_exists = cs_editor.delete_if_exists
 
 
 def build():
