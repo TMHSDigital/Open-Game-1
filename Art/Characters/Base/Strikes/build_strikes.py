@@ -708,6 +708,16 @@ def export(blend_path, out_dir, names):
             raise RuntimeError(f"export of {name} failed")
 
 
+def merge_meta(previous, meta, only):
+    """The strikes.json to write. A build of every clip replaces it; an --only build updates just the
+    clips it built, so the other clips keep their entries (active window, stride) and their order."""
+    if not only:
+        return meta
+    merged = dict(previous)
+    merged.update(meta)
+    return merged
+
+
 def main():
     args = parse_args()
     only = set(args.only.split(",")) if args.only else None
@@ -730,7 +740,9 @@ def main():
     arm.animation_data.action = None
     bpy.ops.wm.save_as_mainfile(filepath=str(blend), copy=True)
     export(blend, out_dir, list(meta))
-    (out_dir / "strikes.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+    table = out_dir / "strikes.json"
+    previous = json.loads(table.read_text("utf-8")) if only and table.is_file() else {}
+    table.write_text(json.dumps(merge_meta(previous, meta, only), indent=2) + "\n", encoding="utf-8")
     if args.render:
         render(arm, Path(args.render).resolve(), only)
     print("STRIKES done")
