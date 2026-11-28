@@ -45,7 +45,7 @@ It is an early prototype, made by one developer, and every design decision, work
 | **Engine** | Unreal Engine 5.8, C++ project in [`Game/`](Game/): a start plane, a movement gym and a capture stage |
 | **Latest block** | [Decision 0027](docs/decisions/0027-bruising-per-body-part-kept-until-reset-visual-only-for-now.md): bruising per body part, kept until reset, visual only for now |
 | **Steam** | Build 0.1.23 is live on the private development branch; the default branch has 0.1.20 (promoted 2026-11-28); the game is not publicly available yet ([setup checklist](docs/steam/SETUP-CHECKLIST.md), [build history](https://tmhsdigital.github.io/Open-Game-1/builds.html)) |
-| **Latest devlog** | [Crouching no longer dodges everything; a 30-fighter cost measure](docs/devlog/2026-11-28-06-continue-the-open-issues-strikes-against.md) |
+| **Latest devlog** | [Bruising: body parts darken as they are hit](docs/devlog/2026-11-28-07-bruising-per-region-damage-that-darkens.md) |
 
 ## In the build
 
