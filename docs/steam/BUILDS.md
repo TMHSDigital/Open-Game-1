@@ -28,4 +28,5 @@ Do not edit rows by hand unless Steam and the ledger disagree and you are fixing
 | 0.1.16 | 26985811 | 555ce55707dcb09aa6298890f983630244475ead | 2026-11-28T00:05:05Z | 2026-11-28T00:05:05Z | 2026-11-28T01:06:24Z |  |  | Fighters move in their stance with shuffle steps, block with a high guard (forearms in front of the face), and punch while walking without their feet sliding. |
 | 0.1.17 | 26986608 | 71aae5d37d296124017bb0e5097e4a03d02885e2 | 2026-11-28T01:06:24Z | 2026-11-28T01:06:24Z | 2026-11-28T03:41:27Z |  |  | Combat refinements: the guard holds its shape, head shots snap the head and rock the body, hooks no longer carry the attacker past the target. |
 | 0.1.18 | 26988501 | 6f33275124fd9bc67620558d422c645e1d7b55d5 | 2026-11-28T03:41:27Z | 2026-11-28T03:41:27Z | 2026-11-28T14:35:14Z |  |  | Fighters circle with a side step, hold their guard through footwork, and a hit shows on the part it struck while the guard stays up; a step-in punch from range lands reliably. |
-| 0.1.19 | 26995299 | 0c606cac2e081c46911c368734897a097a1ffc3f | 2026-11-28T14:35:14Z | 2026-11-28T14:35:14Z |  |  |  |  |
+| 0.1.19 | 26995299 | 0c606cac2e081c46911c368734897a097a1ffc3f | 2026-11-28T14:35:14Z | 2026-11-28T14:35:14Z | 2026-11-28T15:21:29Z |  |  |  |
+| 0.1.20 | 26995880 | 828fb7cfb5bcff14f9c8f67892c7d03561b8e7a1 | 2026-11-28T15:21:29Z | 2026-11-28T15:21:29Z |  |  |  |  |
