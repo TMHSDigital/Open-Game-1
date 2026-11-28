@@ -76,6 +76,12 @@ ACSCharacter::ACSCharacter(const FObjectInitializer& ObjectInitializer)
 	// The engine ticks a movement component before its owner by default; this class sets the
 	// speed caps in its own Tick, so it must run first (see BeginPlay).
 	Move->bTickBeforeOwner = false;
+	// Walking into a loose prop shoves it. The engine's push is a flat force (750000), tuned for heavy
+	// props: on a 10 kg box it is 750 m/s^2 and throws the box across the map (#78). Per kg instead,
+	// every prop gets the same nudge: about 1 m/s on first touch, then 15 m/s^2 while pushed.
+	Move->bPushForceScaledToMass = true;
+	Move->InitialPushForceFactor = 100.f;
+	Move->PushForceFactor = 1500.f;
 
 	DevTools = CreateDefaultSubobject<UCSDevTools>(TEXT("DevTools"));
 

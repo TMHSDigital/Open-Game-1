@@ -1201,7 +1201,7 @@ namespace CSPlaytestScenarios
 						Starts->Add(*It, It->GetActorLocation());
 					}
 				}
-				C.Place(FVector(300.f, -625.f, C.Player() ? C.Player()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2.f : 100.f), 0.f);
+				C.Place(FVector(300.f, -550.f, C.Player() ? C.Player()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2.f : 100.f), 0.f);
 			};
 			const auto Tick = Step.OnTick;
 			Step.OnTick = [Tick, Starts](const FCtx& C, float Time, float DeltaTime)
@@ -1222,6 +1222,8 @@ namespace CSPlaytestScenarios
 				C.Note(TEXT("furthest box moved cm"), Most);
 				// Noted every tick: the value at the end of the step is the one kept.
 				C.Check(TEXT("running into the boxes moved one"), Moved > 0);
+				// A push shoves a box along; it never throws one across the map (#78).
+				C.Check(TEXT("no box was thrown more than 5 m"), Most <= 500.f);
 			};
 			Steps.Add(Step);
 		}
