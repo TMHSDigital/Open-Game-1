@@ -218,7 +218,7 @@ def mocap(name):
     for i in range(n):
         w = 1.0 if i <= fade_from else ease("inout", 1.0 - (i - fade_from) / max(n - 1 - fade_from, 1e-3))
 
-        def d(j):
+        def d(j, i=i, w=w):
             return (J[j][i] - J[j][0]) * (k * w)
         pose = stance()
         pose["pelvis"] = home["pelvis"] + d("root") * body_scale
