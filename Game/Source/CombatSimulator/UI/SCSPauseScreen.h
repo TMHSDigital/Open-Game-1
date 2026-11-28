@@ -45,6 +45,8 @@ public:
 	void FocusFirstControl();
 
 	virtual bool SupportsKeyboardFocus() const override { return true; }
+	/** Rebuilds the Tuning tab when the character it was built for is gone (FCSTuningPanelModel::IsValid). */
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	virtual FReply OnPreviewKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	// A click within ClickGraceSeconds of the screen opening was meant for the game (an attack
 	// still being clicked as a run ends): it is swallowed before any control sees it.

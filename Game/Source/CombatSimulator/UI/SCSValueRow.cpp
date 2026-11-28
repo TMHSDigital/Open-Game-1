@@ -1,5 +1,6 @@
 #include "SCSValueRow.h"
 
+#include "Framework/Application/SlateApplication.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -67,7 +68,7 @@ void SCSValueRow::Construct(const FArguments& InArgs)
 		Editor = SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
 			[
-				SNew(SSlider)
+				SAssignNew(Slider, SSlider)
 				.MinValue(Min)
 				.MaxValue(Max)
 				.StepSize(Step)
@@ -87,7 +88,7 @@ void SCSValueRow::Construct(const FArguments& InArgs)
 			[
 				SNew(SBox).WidthOverride(84.f)
 				[
-					SNew(SEditableTextBox)
+					SAssignNew(TextBox, SEditableTextBox)
 					.Font(RowFont)
 					.SelectAllTextWhenFocused(true)
 					.Text_Lambda([this] { return FText::FromString(FormatNumber(Value.Get(), Step)); })
@@ -149,7 +150,7 @@ void SCSValueRow::HandleSlider(float NewValue)
 
 void SCSValueRow::HandleText(const FText& Text, ETextCommit::Type CommitType)
 {
-	if (CommitType == ETextCommit::OnCleared)
+	if (CommitType == ETextCommit::OnCleared || bDropCommit)
 	{
 		return;
 	}
@@ -166,4 +167,37 @@ void SCSValueRow::HandleText(const FText& Text, ETextCommit::Type CommitType)
 	}
 	OnValueChanged.ExecuteIfBound(FMath::Clamp(Parsed, Min, Max));
 	OnValueCommitted.ExecuteIfBound();
+}
+
+TSharedPtr<SCSValueRow> SCSValueRow::FindTyping()
+{
+	if (!FSlateApplication::IsInitialized())
+	{
+		return nullptr;
+	}
+	static const FName RowType(TEXT("SCSValueRow"));
+	TSharedPtr<SWidget> Focused = FSlateApplication::Get().GetKeyboardFocusedWidget();
+	// The focused widget is the text inside the box; the row is a few parents up.
+	for (TSharedPtr<SWidget> Widget = Focused; Widget.IsValid(); Widget = Widget->GetParentWidget())
+	{
+		if (Widget->GetType() == RowType)
+		{
+			TSharedPtr<SCSValueRow> Row = StaticCastSharedPtr<SCSValueRow>(Widget);
+			return Row->TextBox.IsValid() && Row->TextBox->HasKeyboardFocus() ? Row : nullptr;
+		}
+	}
+	return nullptr;
+}
+
+void SCSValueRow::LeaveTextBox(bool bKeep)
+{
+	if (!FSlateApplication::IsInitialized() || !Slider.IsValid())
+	{
+		return;
+	}
+	// Moving focus commits the box's text (HandleText); dropped, that commit is ignored, and the box
+	// shows the value in use again on the next frame.
+	bDropCommit = !bKeep;
+	FSlateApplication::Get().SetKeyboardFocus(Slider, EFocusCause::SetDirectly);
+	bDropCommit = false;
 }

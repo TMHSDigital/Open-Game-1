@@ -131,6 +131,15 @@ bool FCSPauseHeldCloseKeyDoesNotReopenTest::RunTest(const FString& Parameters)
 	}
 	TestFalse(TEXT("Other keys do not"), FCSPauseKeyGuard::IsCloseKey(EKeys::W) || FCSPauseKeyGuard::IsCloseKey(EKeys::Enter));
 
+	// Typing in a number box, the first close key leaves the box instead (issue #60).
+	using EEditKey = FCSPauseKeyGuard::EEditKey;
+	TestEqual(TEXT("Not typing: Escape does what it always does"), FCSPauseKeyGuard::EditKeyAction(EKeys::Escape, false), EEditKey::None);
+	TestEqual(TEXT("Typing: Escape drops the typed text"), FCSPauseKeyGuard::EditKeyAction(EKeys::Escape, true), EEditKey::CancelEdit);
+	TestEqual(TEXT("Typing: B drops it too"), FCSPauseKeyGuard::EditKeyAction(EKeys::Gamepad_FaceButton_Right, true), EEditKey::CancelEdit);
+	TestEqual(TEXT("Typing: Tab keeps the typed number"), FCSPauseKeyGuard::EditKeyAction(EKeys::Tab, true), EEditKey::CommitEdit);
+	TestEqual(TEXT("Typing: Start still closes"), FCSPauseKeyGuard::EditKeyAction(EKeys::Gamepad_Special_Right, true), EEditKey::Close);
+	TestEqual(TEXT("Typing: other keys are typed"), FCSPauseKeyGuard::EditKeyAction(EKeys::Five, true), EEditKey::None);
+
 	FCSPauseKeyGuard Guard;
 	TestFalse(TEXT("Nothing is swallowed before the screen was closed by a key"), Guard.ShouldSwallow(EKeys::Escape, false, 10.0));
 

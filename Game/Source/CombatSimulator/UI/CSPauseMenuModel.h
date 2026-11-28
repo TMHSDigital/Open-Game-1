@@ -43,6 +43,22 @@ struct COMBATSIMULATOR_API FCSPauseKeyGuard
 	/** Escape, Tab, gamepad Start and the right face button. */
 	static bool IsCloseKey(const FKey& Key);
 
+	/** What a close key does while a number box is being typed in. */
+	enum class EEditKey : uint8
+	{
+		/** Not typing, or not a close key: the key does what it always does. */
+		None,
+		/** Escape or the right face button: drop the typed text and leave the box; the screen stays. */
+		CancelEdit,
+		/** Tab: keep the typed number and leave the box; the screen stays. */
+		CommitEdit,
+		/** Start closes the screen even while typing. */
+		Close,
+	};
+
+	/** A close key pressed while bTyping in a number box: the first press leaves the box (issue #60). */
+	static EEditKey EditKeyAction(const FKey& Key, bool bTyping);
+
 	/** The screen was just closed by Key, at time Now (seconds). */
 	void Arm(const FKey& Key, double Now);
 

@@ -48,6 +48,15 @@ public:
 	/** A value as the number box shows it: as many decimals as the step needs. */
 	static FString FormatNumber(float Value, float Step);
 
+	/**
+	 * The value row whose number box has keyboard focus, or null: the box is being typed in.
+	 * Found by walking up from the focused widget.
+	 */
+	static TSharedPtr<SCSValueRow> FindTyping();
+
+	/** Leaves the number box for the slider: bKeep commits the typed number, otherwise it is dropped. */
+	void LeaveTextBox(bool bKeep);
+
 private:
 	void HandleSlider(float NewValue);
 	void HandleText(const FText& Text, ETextCommit::Type CommitType);
@@ -61,4 +70,8 @@ private:
 	FSimpleDelegate OnReset;
 	/** The mouse holds the slider: the change is committed when it lets go. */
 	bool bDragging = false;
+	/** Leaving the box with the typed text dropped: its commit is ignored. */
+	bool bDropCommit = false;
+	TSharedPtr<SWidget> Slider;
+	TSharedPtr<SWidget> TextBox;
 };

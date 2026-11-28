@@ -8,6 +8,19 @@ bool FCSPauseKeyGuard::IsCloseKey(const FKey& Key)
 	return Key == EKeys::Escape || Key == EKeys::Tab || Key == EKeys::Gamepad_Special_Right || Key == EKeys::Gamepad_FaceButton_Right;
 }
 
+FCSPauseKeyGuard::EEditKey FCSPauseKeyGuard::EditKeyAction(const FKey& Key, bool bTyping)
+{
+	if (!bTyping || !IsCloseKey(Key))
+	{
+		return EEditKey::None;
+	}
+	if (Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right)
+	{
+		return EEditKey::CancelEdit;
+	}
+	return Key == EKeys::Tab ? EEditKey::CommitEdit : EEditKey::Close;
+}
+
 void FCSPauseKeyGuard::Arm(const FKey& Key, double Now)
 {
 	Armed = Key;

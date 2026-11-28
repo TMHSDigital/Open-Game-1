@@ -211,6 +211,17 @@ FReply SCSPauseScreen::OnPreviewMouseButtonDown(const FGeometry& MyGeometry, con
 	return FReply::Unhandled();
 }
 
+void SCSPauseScreen::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+	// The character was replaced while the screen was open: its rows would edit nothing. A tab with
+	// no character has no model, so this rebuilds once, not every frame.
+	if (ActiveTab == ECSPauseTab::Tuning && TuningModel.IsValid() && !TuningModel->IsValid())
+	{
+		SetTab(ECSPauseTab::Tuning);
+	}
+}
+
 FReply SCSPauseScreen::OnPreviewKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
 	// Seen before any focused control, so these keys always work.
@@ -223,6 +234,20 @@ FReply SCSPauseScreen::OnPreviewKeyDown(const FGeometry& MyGeometry, const FKeyE
 			CaptureKey(Key);
 		}
 		return FReply::Handled();
+	}
+	if (!InKeyEvent.IsRepeat())
+	{
+		// Typing in a number box, Escape (or B) first drops the typed text and Tab keeps it; either
+		// leaves the box and the screen stays open (issue #60). Start still closes.
+		if (const TSharedPtr<SCSValueRow> Typing = SCSValueRow::FindTyping())
+		{
+			const FCSPauseKeyGuard::EEditKey Action = FCSPauseKeyGuard::EditKeyAction(Key, true);
+			if (Action == FCSPauseKeyGuard::EEditKey::CancelEdit || Action == FCSPauseKeyGuard::EEditKey::CommitEdit)
+			{
+				Typing->LeaveTextBox(Action == FCSPauseKeyGuard::EEditKey::CommitEdit);
+				return FReply::Handled();
+			}
+		}
 	}
 	if (FCSPauseKeyGuard::IsCloseKey(Key))
 	{
