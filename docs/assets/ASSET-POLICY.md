@@ -11,7 +11,7 @@ Third-party assets keep their own licenses. This file is the rule for what may e
 
 CC0, public domain equivalents, CC-BY (with credits), MIT, BSD (the SPDX ids BSD-2-Clause, BSD-3-Clause, BSD-3-Clause-Clear and 0BSD; other BSD strings are flagged as unknown), Apache-2.0 and OFL-1.1 (fonts).
 
-An asset-specific license that permits commercial use and modification may be used after review. `og assets check` reports any license it does not recognize as unknown, and an unknown license blocks the commit until the policy is extended deliberately.
+An asset-specific license that permits commercial use and modification may be used after review. Reviewed so far: `LicenseRef-CMU-Mocap`, the terms of the CMU Graphics Lab motion capture database (free to copy, modify and use in commercial products; the data itself is not resold; the lab asks for an acknowledgement, which goes in the credit line), allowed by decision 0023. `og assets check` reports any license it does not recognize as unknown, and an unknown license blocks the commit until the policy is extended deliberately.
 
 ## Refused licenses
 
@@ -29,7 +29,7 @@ License strings are normalized before the verdict, so `cc-by-sa-4.0`, `CC BY-NC 
 
 Every file under these roots must be covered by a ledger row. Third-party files never go anywhere else in the project.
 
-One exception: a project asset that a script in this repository generates from third-party inputs, and then substantially changes, lives with the project's own assets. The realistic base character is the first case: `Art/Characters/Base/build_human.py` generates it with MPFB from MakeHuman's CC0 assets, then re-rigs and re-weights it (decision 0022). The third-party inputs themselves are not committed. The generated files still get a ledger row, and its `local_paths` names them exactly. This applies only to inputs whose license allows that use without carrying a license file (CC0 or public domain). Anything that must carry its license text goes under a ThirdParty root.
+One exception: a project asset that a script in this repository generates from third-party inputs, and then substantially changes, lives with the project's own assets. The realistic base character is the first case: `Art/Characters/Base/build_human.py` generates it with MPFB from MakeHuman's CC0 assets, then re-rigs and re-weights it (decision 0022). The third-party inputs themselves are not committed. The generated files still get a ledger row, and its `local_paths` names them exactly. This applies only to inputs whose license allows that use without carrying a license file (CC0, public domain, or the CMU motion capture terms). The strikes built from CMU boxing takes are the second case: `Art/Characters/Base/Strikes/extract_mocap.py` cuts them from the raw takes, which stay in `_scratch/` and are never committed, and `build_strikes.py` adds their motion onto the project's own guard (decisions 0023, 0025). Anything that must carry its license text goes under a ThirdParty root.
 
 ## The ledger
 

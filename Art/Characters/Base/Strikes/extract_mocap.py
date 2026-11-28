@@ -1,0 +1,184 @@
+"""Cuts single strikes out of CMU boxing takes into the strike builder's frame (decision 0023, 0025).
+
+Reads the CMU Graphics Lab ASF/AMC files (downloaded from mocap.cs.cmu.edu into _scratch/cmu; never
+committed) and writes _scratch/cmu/segments.json: for each strike, the joints the builder needs at
+30 fps, in Blender axes with the opponent along -Y (x: the fighter's left, z: up), in cm, unscaled.
+build_strikes.py adds their motion onto its own guard.
+
+    uv run --project tools --with numpy python Art/Characters/Base/Strikes/extract_mocap.py
+
+The cuts (take, the 120 fps frame of the strike's full extension, the punching hand) were picked from
+an analysis of every punch in subjects 13 and 14: fast, alone or leading a combination, a straight
+path for jab and cross, a wide one with the elbow up for the hooks.
+"""
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+
+REPO = Path(__file__).resolve().parents[4]
+CMU = REPO / "_scratch" / "cmu"
+SCALE = 2.54 / 0.45     # ASF units to cm
+SRC_FPS, FPS = 120, 30
+
+# name: (take, peak frame at 120 fps, punching hand in the take, mirrored)
+# The lead hook is a southpaw's (right hand, right foot forward) mirrored into the orthodox stance:
+# the takes hold no clean orthodox one.
+CUTS = {
+    "jab": ("14_03", 5394, "l", False),
+    "cross": ("14_01", 2607, "r", False),
+    "hook_rear": ("14_03", 4718, "r", False),
+    "hook_lead": ("14_01", 2858, "r", True),
+}
+
+JOINTS = {
+    # joint: (bone, which end) -- 0 the bone's start, 1 its end
+    "root": ("root", 1), "hip_l": ("lhipjoint", 1), "hip_r": ("rhipjoint", 1),
+    "chest": ("thorax", 1), "neck": ("upperneck", 1),
+    "shoulder_l": ("lhumerus", 0), "shoulder_r": ("rhumerus", 0),
+    "elbow_l": ("lradius", 0), "elbow_r": ("rradius", 0),
+    "wrist_l": ("lwrist", 0), "wrist_r": ("rwrist", 0),
+    "ankle_l": ("lfoot", 0), "ankle_r": ("rfoot", 0),
+    "ball_l": ("ltoes", 0), "ball_r": ("rtoes", 0),
+}
+
+
+def euler_xyz(deg):
+    x, y, z = np.deg2rad(deg)
+    cx, sx, cy, sy, cz, sz = np.cos(x), np.sin(x), np.cos(y), np.sin(y), np.cos(z), np.sin(z)
+    rx = np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]])
+    ry = np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]])
+    rz = np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]])
+    return rz @ ry @ rx
+
+
+def read_asf(path):
+    bones, parent, section, cur = {}, {}, None, None
+    for line in open(path):
+        t = line.split()
+        if not t:
+            continue
+        if t[0].startswith(":"):
+            section = t[0]
+        elif section == ":bonedata":
+            if t[0] == "begin":
+                cur = {"dof": []}
+            elif t[0] == "end":
+                bones[cur["name"]] = cur
+            elif t[0] == "name":
+                cur["name"] = t[1]
+            elif t[0] == "direction":
+                cur["dir"] = np.array([float(v) for v in t[1:4]])
+            elif t[0] == "length":
+                cur["len"] = float(t[1]) * SCALE
+            elif t[0] == "axis":
+                cur["C"] = euler_xyz([float(v) for v in t[1:4]])
+            elif t[0] == "dof":
+                cur["dof"] = t[1:]
+        elif section == ":hierarchy" and t[0] not in ("begin", "end"):
+            for child in t[1:]:
+                parent[child] = t[0]
+    order = []
+
+    def visit(p):
+        for child, par in parent.items():
+            if par == p:
+                order.append(child)
+                visit(child)
+    visit("root")
+    for name, b in bones.items():
+        b["parent"] = parent[name]
+    return bones, order
+
+
+def read_amc(path):
+    frames, cur = [], None
+    for line in open(path):
+        t = line.split()
+        if not t or t[0][0] in "#:":
+            continue
+        if len(t) == 1 and t[0].isdigit():
+            cur = {}
+            frames.append(cur)
+        else:
+            cur[t[0]] = [float(v) for v in t[1:]]
+    return frames
+
+
+def fk(bones, order, frame):
+    r = frame["root"]
+    root = np.array(r[:3]) * SCALE
+    out = {"root": (root, root, euler_xyz(r[3:6]))}
+    for n in order:
+        b = bones[n]
+        deg = np.zeros(3)
+        for k, d in enumerate(b["dof"]):
+            deg["xyz".index(d[1])] = frame.get(n, [0, 0, 0])[k]
+        _, start, prot = out[b["parent"]]
+        rot = prot @ b["C"] @ euler_xyz(deg) @ b["C"].T
+        out[n] = (start, start + rot @ (b["dir"] * b["len"]), rot)
+    return out
+
+
+def cut(name, take, peak, hand, mirror):
+    bones, order = read_asf(CMU / (take.split("_")[0] + ".asf"))
+    frames = read_amc(CMU / (take + ".amc"))
+    pts = {j: [] for j in JOINTS}
+    for f in frames[max(0, peak - 120):peak + 120]:
+        o = fk(bones, order, f)
+        for j, (bone, end) in JOINTS.items():
+            pts[j].append(o[bone][end])
+    pts = {j: np.array(v) for j, v in pts.items()}
+    pk = min(peak, 120)
+    ext = np.linalg.norm(pts["wrist_" + hand] - pts["shoulder_" + hand], axis=1)
+    # Wind-up: back from the peak while the arm was still extending (a hook barely extends, so its
+    # start is where the fist began to move fast instead).
+    speed = np.linalg.norm(np.gradient(pts["wrist_" + hand], axis=0), axis=1) * SRC_FPS
+    start = pk
+    while start > 1 and speed[start - 1] > 120.0 and pk - start < 48:
+        start -= 1
+    # Recovery: on until the fist is back near where it started, or 0.3 s (the builder fades the
+    # rest back to its guard).
+    end = pk
+    home = pts["wrist_" + hand][start]
+    while end < len(ext) - 1 and end - pk < 36 and np.linalg.norm(pts["wrist_" + hand][end] - home) > 6.0:
+        end += 1
+    lead_in = 8  # 2 frames at 30 fps of the guard before the strike moves
+    first = max(0, start - lead_in)
+    # The opponent: along the strike, flattened.
+    fwd = pts["wrist_" + hand][pk] - pts["shoulder_" + hand][pk]
+    fwd[1] = 0.0
+    fwd /= np.linalg.norm(fwd)
+    up = np.array([0.0, 1.0, 0.0])
+    left = np.cross(up, fwd)
+    basis = np.stack([left, -fwd, up])  # rows: Blender x, y, z
+    step = SRC_FPS // FPS
+    idx = list(range(first, end + 1, step))
+    out = {j: [list(np.round(basis @ v[i], 2)) for i in idx] for j, v in pts.items()}
+    if mirror:
+        # Left for right: swap the sides and flip x.
+        swap = {j: j[:-1] + ("r" if j.endswith("l") else "l") if j[-2:] in ("_l", "_r") else j for j in out}
+        out = {swap[j]: [[-p[0], p[1], p[2]] for p in v] for j, v in out.items()}
+    arm = bones[hand + "humerus"]["len"] + bones[hand + "radius"]["len"]
+    leg = bones[hand + "femur"]["len"] + bones[hand + "tibia"]["len"]
+    meta = {
+        "take": take, "peak_120": peak, "hand": ("l" if hand == "r" else "r") if mirror else hand,
+        "mirrored": mirror, "frames": len(idx),
+        "start": (start - first) / step, "peak": (pk - first) / step,
+        "arm_cm": round(arm, 2), "leg_cm": round(leg, 2),
+        "fist_speed_cm_s": round(float(speed[start:pk + 1].max()), 1),
+    }
+    print(name, meta)
+    return {"meta": meta, "joints": out}
+
+
+def main():
+    names = sys.argv[1:] or list(CUTS)
+    out = {n: cut(n, *CUTS[n]) for n in names}
+    (CMU / "segments.json").write_text(json.dumps(out))
+    print("wrote", CMU / "segments.json")
+
+
+if __name__ == "__main__":
+    main()

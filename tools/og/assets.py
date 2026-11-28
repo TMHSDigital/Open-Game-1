@@ -31,7 +31,10 @@ _ALLOWED = [re.compile(p) for p in (
     # BSD: the SPDX ids only (not BSD-4-Clause, not free-form "BSD-..." strings).
     r"BSD-2-CLAUSE", r"BSD-3-CLAUSE", r"BSD-3-CLAUSE-CLEAR", r"0BSD",
     r"APACHE-2(\.0)?",
-    r"OFL-1\.1", r"SIL-OFL(-1\.1)?")]
+    r"OFL-1\.1", r"SIL-OFL(-1\.1)?",
+    # The CMU Graphics Lab motion capture terms (decision 0023): free for commercial use and
+    # modification, the data itself not resold; reviewed and allowed by name.
+    r"LICENSEREF-CMU-MOCAP")]
 
 
 def normalize_license(raw: str) -> str:

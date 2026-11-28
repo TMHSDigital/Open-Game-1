@@ -62,7 +62,8 @@ def test_normalize_variants():
 
 
 @pytest.mark.parametrize("lic", ["CC0-1.0", "CC-BY-4.0", "MIT", "OFL-1.1",
-                                 "cc by 3.0", "Apache-2.0", "BSD-3-Clause", "public domain"])
+                                 "cc by 3.0", "Apache-2.0", "BSD-3-Clause", "public domain",
+                                 "LicenseRef-CMU-Mocap"])
 def test_allowed(lic):
     assert license_verdict(normalize_license(lic)) == "allowed"
 

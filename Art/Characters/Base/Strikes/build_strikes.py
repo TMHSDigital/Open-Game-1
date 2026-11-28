@@ -52,6 +52,8 @@ def parse_args():
     p.add_argument("--install", action="store_true", help="write into Art/Characters/Base/Strikes")
     p.add_argument("--render", help="render preview frames of every clip into this folder")
     p.add_argument("--only", help="comma-separated clip names")
+    p.add_argument("--keyframed", action="store_true",
+                   help="build the strikes from the hand-set key poses even when motion capture cuts exist")
     return p.parse_args(argv)
 
 
@@ -132,6 +134,121 @@ def hook_rear():
         wrist_l=V(5.0, -24.0, 147.0), palm_l=V(-1.0, 0.3, 0.0),
         heel_r=40.0, foot_yaw_r=0.0, knee_r=V(20.0, -80.0, 45.0))
     return [(0, stance(), "inout"), (3, load, "out"), (7, peak, "inout"), (8, peak, "inout"), (18, stance(), None)], (5, 8)
+
+
+# --------------------------------------------------------------------------------------------
+# Strikes from motion capture (decision 0023): the CMU cuts made by extract_mocap.py, added onto
+# this script's own guard. Every joint moves by how far the captured one moved from the first frame
+# (scaled from the boxer's arm to this rig's), the pelvis and spine turn by how far the captured hips
+# and shoulders turned, and in the last part of the recovery the added motion fades out, so the clip
+# ends exactly in the stance it started from.
+
+# The strikes built from capture. The hooks stay hand-set for now: their cuts turn and roll the torso
+# so far that the lead shoulder ends level with the body, and the fist only reaches with a straight
+# arm (a swing, not a hook); they need limits on the lean as well as the turn first.
+MOCAP_CLIPS = (("A_Strike_Jab", "jab"), ("A_Strike_Cross", "cross"))
+SEGMENTS_PATH = REPO / "_scratch" / "cmu" / "segments.json"
+SEGMENTS = {}
+RIG_ARM_CM = 0.0   # set by build() from the rig
+# What the captured motion does not carry: the shoulder raise and the palm at full extension.
+# The fist is steered onto the same target as the hand-set strike at full extension (wrist), so the
+# strikes land where the game expects them; the captured path and timing get it there.
+MOCAP_PEAK = {
+    "jab": dict(clav=14.0, palm=V(0.0, 0.0, -1.0), wrist=V(5.0, -66.0, 149.0)),
+    "cross": dict(clav=14.0, palm=V(0.0, 0.0, -1.0), wrist=V(-3.0, -65.0, 148.0)),
+    # A hook lands with the elbow bent: closer in than the straights, the shoulder turned into it.
+    "hook_lead": dict(clav=10.0, palm=V(0.0, 0.3, -1.0), wrist=V(-3.0, -52.0, 148.0)),
+    "hook_rear": dict(clav=10.0, palm=V(0.0, 0.3, -1.0), wrist=V(3.0, -52.0, 148.0)),
+}
+# The most each strike turns the hips and the shoulders (degrees) and moves the body (cm): a cut
+# keeps the shape of its captured curves, scaled down to these where the boxer turned or stepped
+# more (a cut can start square-on, or step in).
+MOCAP_LIMIT = {
+    "jab": dict(hips=12.0, shoulders=22.0, travel=12.0),
+    "cross": dict(hips=45.0, shoulders=65.0, travel=15.0),
+    "hook_lead": dict(hips=45.0, shoulders=80.0, travel=12.0),
+    "hook_rear": dict(hips=45.0, shoulders=75.0, travel=12.0),
+}
+GUARD_SHARE = 0.3  # how much of the captured guard hand's motion the other hand takes
+FADE_SHARE = 0.6  # the last share of the recovery over which the captured motion fades out
+
+
+def _yaw(v):
+    return math.degrees(math.atan2(v.y, v.x))
+
+
+def _wrap(deg):
+    return (deg + 180.0) % 360.0 - 180.0
+
+
+def mocap(name):
+    seg = SEGMENTS[name]
+    meta, J = seg["meta"], {k: [Vector(p) for p in v] for k, v in seg["joints"].items()}
+    hand = meta["hand"]
+    k = RIG_ARM_CM / meta["arm_cm"]
+    n = meta["frames"]
+    peak = meta["peak"]
+    fade_from = peak + (n - 1 - peak) * (1.0 - FADE_SHARE)
+    home = stance()
+    ext0 = (J["wrist_" + hand][0] - J["shoulder_" + hand][0]).length
+    ext_pk = (J["wrist_" + hand][round(peak)] - J["shoulder_" + hand][round(peak)]).length
+    hips0 = _yaw(J["hip_l"][0] - J["hip_r"][0])
+    shoulders0 = _yaw(J["shoulder_l"][0] - J["shoulder_r"][0])
+    torso0 = J["chest"][0] - J["root"][0]
+    lim = MOCAP_LIMIT[name]
+    hip_curve = [_wrap(_yaw(J["hip_l"][i] - J["hip_r"][i]) - hips0) for i in range(n)]
+    sh_curve = [_wrap(_yaw(J["shoulder_l"][i] - J["shoulder_r"][i]) - shoulders0) for i in range(n)]
+    hip_scale = min(1.0, lim["hips"] / max(max(abs(a) for a in hip_curve), 1e-3))
+    sh_scale = min(1.0, lim["shoulders"] / max(max(abs(a) for a in sh_curve), 1e-3))
+    moved = max((Vector((J["root"][i].x - J["root"][0].x, J["root"][i].y - J["root"][0].y, 0.0))).length * k for i in range(n))
+    body_scale = min(1.0, lim["travel"] / max(moved, 1e-3))
+    pk = round(peak)
+    reach = home["wrist_" + hand] + (J["wrist_" + hand][pk] - J["wrist_" + hand][0]) * k
+    steer = MOCAP_PEAK[name]["wrist"] - reach
+    travel_pk = (J["wrist_" + hand][pk] - J["wrist_" + hand][0]).length
+    keys = []
+    for i in range(n):
+        w = 1.0 if i <= fade_from else ease("inout", 1.0 - (i - fade_from) / max(n - 1 - fade_from, 1e-3))
+
+        def d(j):
+            return (J[j][i] - J[j][0]) * (k * w)
+        pose = stance()
+        pose["pelvis"] = home["pelvis"] + d("root") * body_scale
+        hip_turn = hip_curve[i] * hip_scale
+        sh_turn = sh_curve[i] * sh_scale
+        pose["pelvis_yaw"] = home["pelvis_yaw"] + hip_turn * w
+        pose["spine_yaw"] = home["spine_yaw"] + (sh_turn - hip_turn) * w
+        torso = J["chest"][i] - J["root"][i]
+        pitch = math.degrees(math.atan2(-torso.y, torso.z) - math.atan2(-torso0.y, torso0.z))
+        roll = math.degrees(math.atan2(torso.x, torso.z) - math.atan2(torso0.x, torso0.z))
+        pose["spine_pitch"] = home["spine_pitch"] + pitch * w
+        pose["spine_roll"] = home["spine_roll"] + roll * w
+        for side in ("l", "r"):
+            share = 1.0 if side == hand else GUARD_SHARE
+            pose[f"wrist_{side}"] = home[f"wrist_{side}"] + d(f"wrist_{side}") * share
+            pose[f"elbow_{side}"] = home[f"elbow_{side}"] + d(f"elbow_{side}") * share
+            foot = d(f"ankle_{side}") * body_scale
+            pose[f"ankle_{side}"] = home[f"ankle_{side}"] + Vector((foot.x, foot.y, 0.0))
+            pose[f"knee_{side}"] = home[f"knee_{side}"] + (d(f"hip_{side}") * body_scale + foot) * 0.5
+            # The heel: how far the ankle rose over the ball; the toes: how far the foot turned.
+            rise = ((J[f"ankle_{side}"][i].z - J[f"ball_{side}"][i].z) - (J[f"ankle_{side}"][0].z - J[f"ball_{side}"][0].z))
+            pose[f"heel_{side}"] = home[f"heel_{side}"] + max(0.0, math.degrees(math.asin(max(-1.0, min(1.0, rise / 14.0))))) * w
+            turn = _wrap(_yaw(J[f"ball_{side}"][i] - J[f"ankle_{side}"][i]) - _yaw(J[f"ball_{side}"][0] - J[f"ankle_{side}"][0]))
+            pose[f"foot_yaw_{side}"] = home[f"foot_yaw_{side}"] + turn * w
+        # How far out the punching arm is, 0 (guard) to 1 (full extension): the shoulder rises and
+        # the palm turns down with it.
+        ext = (J["wrist_" + hand][i] - J["shoulder_" + hand][i]).length
+        f = max(0.0, min(1.0, (ext - ext0) / max(ext_pk - ext0, 1.0))) * w
+        peak_extra = MOCAP_PEAK[name]
+        # Steer by how far the fist has gone along its path to the peak: none in the guard, all of it
+        # at full extension, so the whole path bends toward the target, not only its end.
+        travel = (J["wrist_" + hand][i] - J["wrist_" + hand][0]).length / max(travel_pk, 1.0)
+        pose[f"wrist_{hand}"] = pose[f"wrist_{hand}"] + steer * (min(travel, 1.0) * w)
+        pose[f"clav_{hand}"] = peak_extra["clav"] * f
+        pose[f"palm_{hand}"] = home[f"palm_{hand}"].lerp(peak_extra["palm"], f)
+        keys.append((i, pose, "lin"))
+    active = (max(0, int(math.floor(meta["start"] + (peak - meta["start"]) * 0.5))), int(round(peak)))
+    return keys, active
 
 
 def front_kick():
@@ -508,12 +625,23 @@ def checks(rig, name, keys, active):
             fist = rig.head(f"middle_01_{side}")
             out[f"fist_{side}"] = [round(c, 1) for c in fist]
         out["foot_r"] = [round(c, 1) for c in rig.head("ball_r")]
+        for side in ("l", "r"):
+            out[f"shoulder_{side}"] = [round(c, 1) for c in rig.head(f"upperarm_{side}")]
+            out[f"elbow_{side}"] = [round(c, 1) for c in rig.head(f"lowerarm_{side}")]
         del peak
     return out
 
 
-def build(arm, only):
+def build(arm, only, keyframed=False):
+    global RIG_ARM_CM
     rig = Rig(arm)
+    RIG_ARM_CM = rig.len["upperarm_l"] + rig.len["lowerarm_l"]
+    if not keyframed and SEGMENTS_PATH.exists():
+        SEGMENTS.update(json.loads(SEGMENTS_PATH.read_text()))
+        for clip, cut in MOCAP_CLIPS:
+            if cut in SEGMENTS:
+                CLIPS[clip] = (lambda c=cut: mocap(c))
+                print(f"STRIKES {clip}: from motion capture ({SEGMENTS[cut]['meta']['take']})")
     arm.animation_data_create()
     meta = {}
     for name, make in CLIPS.items():
@@ -590,7 +718,7 @@ def main():
                 if m.type == "ARMATURE":
                     m.show_viewport = not not args.render  # skinning only matters for the previews
     bpy.context.scene.render.fps = FPS
-    meta = build(arm, only)
+    meta = build(arm, only, args.keyframed)
     out_dir = HERE if args.install else SCRATCH
     out_dir.mkdir(parents=True, exist_ok=True)
     for o in bpy.data.objects:
