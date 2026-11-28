@@ -13,7 +13,7 @@ clip: null
 
 ## Narrative
 
-<!-- narrative -->
+Body parts now bruise as they are hit. The owner chose the look, the lifetime and the scope, recorded as decision 0027: each body part darkens toward red, then purple, as hits land on it; bruises stay until the characters are reset; and the damage is visual only for now. Damage per body part is kept by a new component on every character, fed by each landed hit's velocity change after the guard's share. It is written to the mesh's vertex colours, spread by the skin weights, so a bruise follows the part and fades across the joints. A new skin material reads it, and a Show bruises setting hides it. Two things only showed up in a packaged play-test, and both are fixed: Python could not set the mesh's material slot, so a small editor helper does it, and without the skeletal mesh usage flag a package drew the default material. Real strikes land 50 to 220 cm/s and kicks about 340, so BruiseFullSpeed is 250: a jab and a straight turn the head purple. Next: the owner's play-test of how fast bruises build, and later the stored damage can weaken limbs or feed gore.
 
 ## Changes
 
