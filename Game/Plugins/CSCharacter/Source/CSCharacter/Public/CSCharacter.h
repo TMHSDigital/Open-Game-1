@@ -374,6 +374,9 @@ private:
 	void OnCrouchStarted();
 	void OnToggleCameraStarted();
 	void OnAttackStarted();
+	/** Attack and StrikeWith; with bBuffer (the keys) a press during a strike is kept for the next one (UCSStrikeComponent::RequestStrike). The opponent and scripts call Attack and StrikeWith, which do not buffer. */
+	bool AttackPressed(bool bBuffer);
+	bool StrikePressed(ECSStrikeMove Move, bool bBuffer);
 	void OnBlockStarted();
 	void OnBlockCompleted();
 	void OnDodgeStarted();

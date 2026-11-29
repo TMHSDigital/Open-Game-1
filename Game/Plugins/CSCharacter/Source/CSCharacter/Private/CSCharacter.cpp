@@ -469,6 +469,11 @@ bool ACSCharacter::PickHook(bool bInStance, float Sideways, ECSStrikeMove& OutHo
 
 bool ACSCharacter::Attack()
 {
+	return AttackPressed(false);
+}
+
+bool ACSCharacter::AttackPressed(bool bBuffer)
+{
 	// Mid-dodge the body is carried by the dodge: a punch would aim at nothing and lose its step in.
 	if (!Strike || (Guard && Guard->IsDodging()))
 	{
@@ -479,29 +484,39 @@ bool ACSCharacter::Attack()
 	ECSStrikeMove Hook = ECSStrikeMove::HookRight;
 	if (PickHook(bCombatStance && !Wanted.IsNearlyZero(), Sideways, Hook))
 	{
-		return StrikeWith(Hook);
+		return StrikePressed(Hook, bBuffer);
 	}
-	if (!Strike->StartPunch())
+	const bool bStarted = bBuffer ? Strike->RequestStrike(true) : Strike->StartPunch();
+	if (bStarted || Strike->HasBufferedStrike())
 	{
-		return false;
+		LastAttackTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 	}
-	LastAttackTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
-	return true;
+	return bStarted;
 }
 
 bool ACSCharacter::StrikeWith(ECSStrikeMove Move)
 {
-	if (!Strike || (Guard && Guard->IsDodging()) || !Strike->StartMove(Move))
+	return StrikePressed(Move, false);
+}
+
+bool ACSCharacter::StrikePressed(ECSStrikeMove Move, bool bBuffer)
+{
+	if (!Strike || (Guard && Guard->IsDodging()))
 	{
 		return false;
 	}
-	LastAttackTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
-	return true;
+	const bool bStarted = bBuffer ? Strike->RequestStrike(false, Move) : Strike->StartMove(Move);
+	if (bStarted || Strike->HasBufferedStrike())
+	{
+		LastAttackTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	}
+	return bStarted;
 }
 
 void ACSCharacter::OnKickStarted()
 {
-	Kick();
+	// A press during a strike is kept for the next one (Issue #91).
+	StrikePressed(ECSStrikeMove::Kick, true);
 }
 
 bool ACSCharacter::DodgeStep()
@@ -513,6 +528,10 @@ bool ACSCharacter::DodgeStep()
 
 void ACSCharacter::OnBlockStarted()
 {
+	if (Strike)
+	{
+		Strike->ClearBufferedStrike();  // raising the guard takes back a waiting press
+	}
 	if (Guard)
 	{
 		Guard->SetBlockHeld(true);
@@ -529,6 +548,10 @@ void ACSCharacter::OnBlockCompleted()
 
 void ACSCharacter::OnDodgeStarted()
 {
+	if (Strike)
+	{
+		Strike->ClearBufferedStrike();
+	}
 	DodgeStep();
 }
 
@@ -577,7 +600,8 @@ void ACSCharacter::UpdateCombatStance()
 
 void ACSCharacter::OnAttackStarted()
 {
-	Attack();
+	// A press during a strike is kept for the next one (Issue #91).
+	AttackPressed(true);
 }
 
 void ACSCharacter::OnDebugThrowStarted()

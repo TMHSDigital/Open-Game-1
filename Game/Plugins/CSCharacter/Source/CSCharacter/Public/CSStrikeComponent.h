@@ -97,6 +97,30 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "CS|Strike")
 	bool StartMove(ECSStrikeMove Move);
 
+	/**
+	 * The player's presses (Issue #91): StartPunch, or StartMove when bPunch is false. A press refused
+	 * only because a strike is under way is remembered for StrikeBufferSeconds and thrown as soon as
+	 * the strike under way can be cut short (RecoverCancelSeconds into its recovery) or ends; a
+	 * buffered punch after a jab is the straight. Only the last press is kept. True when the strike
+	 * started now. The opponent calls StartMove directly and is not buffered.
+	 */
+	bool RequestStrike(bool bPunch, ECSStrikeMove Move = ECSStrikeMove::Jab);
+
+	/** A press is waiting for the strike under way. */
+	bool HasBufferedStrike() const { return bHasBuffered; }
+
+	/** Forgets a waiting press (a dodge, a block press, a hit taken, a knockdown). */
+	void ClearBufferedStrike() { bHasBuffered = false; }
+
+	/**
+	 * How long a press made during a strike is kept for the next one, seconds (0: not kept). Counted
+	 * from the press: every punch can be cut short about 0.35 s after it starts (its clip's wind-up
+	 * and strike, then RecoverCancelSeconds), so 0.4 keeps a press made anywhere in a punch's wind-up
+	 * or strike, while a press early in the much slower kick is dropped.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CS|Strike", meta = (ClampMin = "0", Units = "s"))
+	float StrikeBufferSeconds = 0.4f;
+
 	/** The move under way, or the last one. */
 	ECSStrikeMove GetMove() const { return MoveRow.Move; }
 
@@ -400,6 +424,14 @@ private:
 	TObjectPtr<UAnimSequenceBase> Clip;
 	/** The montage it plays as. */
 	TWeakObjectPtr<UAnimMontage> ClipMontage;
+	/** The waiting press (RequestStrike): a punch, or BufferedMove; and when it was made (world seconds). */
+	bool bHasBuffered = false;
+	bool bBufferedPunch = false;
+	ECSStrikeMove BufferedMove = ECSStrikeMove::Jab;
+	double BufferedTime = 0.0;
+	/** Throws the waiting press if it is still fresh and a strike can start now; drops a stale one. */
+	void TryBufferedStrike();
+
 	/** One bit per ECSStrikeMove already warned about falling back to the procedural strike. */
 	uint32 ClipFallbackWarned = 0;
 	/** Logs, once per move, that the strike under way runs without its clip, and why. */

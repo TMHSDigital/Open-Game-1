@@ -282,7 +282,110 @@ bool FCSAttacksEveryMoveLandsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSAttacksStaminaTest, "CombatSimulator.CS.Attacks.StaminaRunsOutAndComesBack", CSAttacksTests::TestFlags)
+// Issue #91: a press made during a strike is kept for a moment and thrown as soon as the strike can be
+// cut short, so a one-two pressed a little early still lands as a one-two; an older press is dropped.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSAttacksBufferedPressTest, "CombatSimulator.CS.Attacks.PressDuringAStrikeIsBuffered", CSAttacksTests::TestFlags)
+bool FCSAttacksBufferedPressTest::RunTest(const FString& Parameters)
+{
+	using namespace CSAttacksTests;
+	StartPlay(this, PlaneMap, 1.5f);
+	struct FState : FStage
+	{
+		TArray<ECSStrikeMove> Started;
+		FDelegateHandle Handle;
+		float BufferBefore = 0.f;
+	};
+	TSharedRef<FState> Run = MakeShared<FState>();
+	Run->StageStart = FPlatformTime::Seconds();
+
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Run]()
+	{
+		UWorld* World = PlayWorld();
+		ACSCharacter* Player = PlayerCharacter(World);
+		UCSStrikeComponent* Strike = Player ? Player->GetStrike() : nullptr;
+		if (!Strike || Run->Waited() > 10.0)
+		{
+			AddError(FString::Printf(TEXT("Stage %d did not finish"), Run->Stage));
+			UCSStrikeComponent::OnStrikeStarted.Remove(Run->Handle);
+			return true;
+		}
+		switch (Run->Stage)
+		{
+		case 0:
+			if (Run->Waited() < 0.8)
+			{
+				return false;
+			}
+			Run->BufferBefore = Strike->StrikeBufferSeconds;
+			Run->Handle = UCSStrikeComponent::OnStrikeStarted.AddLambda([Run, Player](ACSCharacter* Attacker)
+			{
+				if (Attacker == Player && Attacker->GetStrike())
+				{
+					Run->Started.Add(Attacker->GetStrike()->GetMove());
+				}
+			});
+			Player->GetStamina()->Refill();
+			TestTrue(TEXT("The first press throws a jab"), Strike->RequestStrike(true));
+			Run->Next();
+			return false;
+		case 1:
+			// The second press, while the jab is still winding up or landing.
+			if (Strike->GetPhase() == ECSStrikePhase::Recover || Strike->GetPhase() == ECSStrikePhase::None)
+			{
+				AddError(TEXT("The jab was over before the second press"));
+				UCSStrikeComponent::OnStrikeStarted.Remove(Run->Handle);
+				return true;
+			}
+			TestFalse(TEXT("The second press does not start a strike now"), Strike->RequestStrike(true));
+			TestTrue(TEXT("It is kept"), Strike->HasBufferedStrike());
+			Run->Next();
+			return false;
+		case 2:
+			if (Run->Started.Num() < 2 && Run->Waited() < 2.0)
+			{
+				return false;
+			}
+			TestEqual(TEXT("Two strikes started"), Run->Started.Num(), 2);
+			if (Run->Started.Num() == 2)
+			{
+				TestEqual(TEXT("First a jab"), int32(Run->Started[0]), int32(ECSStrikeMove::Jab));
+				TestEqual(TEXT("Then the straight: a one-two"), int32(Run->Started[1]), int32(ECSStrikeMove::Straight));
+			}
+			Run->Next();
+			return false;
+		case 3:
+			if (Strike->GetPhase() != ECSStrikePhase::None)
+			{
+				return false;
+			}
+			// A press older than the window is dropped: a kick takes far longer than 0.05 s to land.
+			Strike->StrikeBufferSeconds = 0.05f;
+			Run->Started.Reset();
+			Player->GetStamina()->Refill();
+			TestTrue(TEXT("The kick starts"), Strike->RequestStrike(false, ECSStrikeMove::Kick));
+			TestFalse(TEXT("A press during the kick does not start a strike now"), Strike->RequestStrike(true));
+			TestTrue(TEXT("It is kept for now"), Strike->HasBufferedStrike());
+			Run->Next();
+			return false;
+		case 4:
+			if (Strike->GetPhase() != ECSStrikePhase::None || Run->Waited() < 0.3)
+			{
+				return false;
+			}
+			TestEqual(TEXT("Only the kick was thrown: the old press was dropped"), Run->Started.Num(), 1);
+			TestFalse(TEXT("No press is waiting"), Strike->HasBufferedStrike());
+			Strike->StrikeBufferSeconds = Run->BufferBefore;
+			UCSStrikeComponent::OnStrikeStarted.Remove(Run->Handle);
+			return true;
+		default:
+			return true;
+		}
+	}));
+	EndPlay();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSAttacksStaminaTest,"CombatSimulator.CS.Attacks.StaminaRunsOutAndComesBack", CSAttacksTests::TestFlags)
 bool FCSAttacksStaminaTest::RunTest(const FString& Parameters)
 {
 	using namespace CSAttacksTests;

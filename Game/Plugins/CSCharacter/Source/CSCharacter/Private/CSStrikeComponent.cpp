@@ -142,6 +142,54 @@ bool UCSStrikeComponent::StartPunch()
 	return StartMove(bAfterJab ? ECSStrikeMove::Straight : ECSStrikeMove::Jab);
 }
 
+bool UCSStrikeComponent::RequestStrike(bool bPunch, ECSStrikeMove Move)
+{
+	if (bPunch ? StartPunch() : StartMove(Move))
+	{
+		bHasBuffered = false;
+		return true;
+	}
+	// Refused only because a strike is under way: keep the press for when it can be cut short.
+	const UWorld* World = GetWorld();
+	if (Phase != ECSStrikePhase::None && StrikeBufferSeconds > 0.f && World && CanStrike())
+	{
+		bHasBuffered = true;
+		bBufferedPunch = bPunch;
+		BufferedMove = Move;
+		BufferedTime = World->GetTimeSeconds();
+	}
+	return false;
+}
+
+void UCSStrikeComponent::TryBufferedStrike()
+{
+	if (!bHasBuffered)
+	{
+		return;
+	}
+	const UWorld* World = GetWorld();
+	if (!World || World->GetTimeSeconds() - BufferedTime > StrikeBufferSeconds)
+	{
+		bHasBuffered = false;  // too old: pressed long before the strike could take it
+		return;
+	}
+	const bool bReady = Phase == ECSStrikePhase::None || (Phase == ECSStrikePhase::Recover && PhaseSeconds >= RecoverCancelSeconds);
+	if (!bReady)
+	{
+		return;
+	}
+	bHasBuffered = false;
+	// A punch goes through StartPunch, so a press made during a jab throws the straight.
+	if (bBufferedPunch)
+	{
+		StartPunch();
+	}
+	else
+	{
+		StartMove(BufferedMove);
+	}
+}
+
 bool UCSStrikeComponent::StartMove(ECSStrikeMove Move)
 {
 	if (!CanStrike())
@@ -318,6 +366,8 @@ void UCSStrikeComponent::ReleaseArm()
 
 void UCSStrikeComponent::Cancel()
 {
+	// Broken off (a hit, a knockdown, a dodge) or cut short by the next strike: no press waits.
+	bHasBuffered = false;
 	StopClip(ClipBlendOutSeconds);
 	SetPhase(ECSStrikePhase::None);
 }
@@ -672,7 +722,17 @@ void UCSStrikeComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 	else if (Phase == ECSStrikePhase::Recover && PhaseSeconds >= MoveRecoverSeconds())
 	{
 		SetPhase(ECSStrikePhase::None);
+		TryBufferedStrike();
 		return;
+	}
+	if (bHasBuffered && Phase == ECSStrikePhase::Recover && PhaseSeconds >= RecoverCancelSeconds)
+	{
+		// A press made during the strike: thrown as soon as this one can be cut short.
+		TryBufferedStrike();
+		if (Phase != ECSStrikePhase::Recover)
+		{
+			return;  // the next strike has started; it runs from its own next tick
+		}
 	}
 	if (Clip && Phase == ECSStrikePhase::Recover)
 	{
