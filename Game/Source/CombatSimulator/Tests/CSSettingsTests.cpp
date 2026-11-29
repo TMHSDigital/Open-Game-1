@@ -74,7 +74,9 @@ bool FCSSettingsDefaultsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Full volume"), Settings->MasterVolume, 1.f);
 	TestTrue(TEXT("Pauses when the window loses focus"), Settings->bPauseOnFocusLoss);
 	TestTrue(TEXT("Bruises show"), Settings->bShowBruises);
-	TestEqual(TEXT("Ten rows"), UCSGameSettings::Rows().Num(), 10);
+	TestFalse(TEXT("Block is held, not toggled"), Settings->bToggleBlock);
+	TestFalse(TEXT("Sprint is held, not toggled"), Settings->bToggleSprint);
+	TestEqual(TEXT("Twelve rows"), UCSGameSettings::Rows().Num(), 12);
 	for (const FCSSettingRow& Row : UCSGameSettings::Rows())
 	{
 		TestEqual(FString::Printf(TEXT("%s reads its default"), *Row.Key.ToString()), Settings->GetValue(Row.Key), Row.Default);
@@ -156,7 +158,11 @@ bool FCSSettingsDisplayRowsTest::RunTest(const FString& Parameters)
 	{
 		Groups.AddUnique(Row.Group.ToString());
 	}
-	TestEqual(TEXT("Grouped Look, Display, Audio, Game, in that order"), FString::Join(Groups, TEXT(",")), FString(TEXT("Look,Display,Audio,Game")));
+	TestEqual(TEXT("Grouped Look, Display, Audio, Controls, Game, in that order"), FString::Join(Groups, TEXT(",")), FString(TEXT("Look,Display,Audio,Controls,Game")));
+	TestTrue(TEXT("Toggle block on"), Settings->Update(TEXT("ToggleBlock"), 1.f));
+	TestTrue(TEXT("Toggle block is on"), Settings->bToggleBlock);
+	TestTrue(TEXT("Toggle sprint on"), Settings->Update(TEXT("ToggleSprint"), 1.f));
+	TestTrue(TEXT("Toggle sprint is on"), Settings->bToggleSprint);
 
 	// When the reticle shows and when losing focus pauses.
 	TestTrue(TEXT("Reticle: on, playing, own view, standing"), ACSPlayerController::ShouldDrawReticle(true, false, true, false));

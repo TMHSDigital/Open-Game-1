@@ -29,7 +29,7 @@ struct FCSSettingRow
  * is put back to its default by Sanitize when the settings are first read.
  *
  * Applied by ACSPlayerController::ApplySettings (look scale and field of view on the character, the
- * volume, the reticle, the focus pause and whether bruises show); the camera shake and the hit pause are read
+ * volume, the reticle, the focus pause, whether bruises show, and hold or toggle for block and sprint); the camera shake and the hit pause are read
  * by UCSHitFeedback.
  */
 UCLASS(Config = GameUserSettings)
@@ -126,6 +126,14 @@ public:
 	/** Opens the pause screen when the game window loses focus (alt-tab). */
 	UPROPERTY(Config)
 	bool bPauseOnFocusLoss = true;
+
+	/** The block key raises and lowers the guard with each press instead of while held (Issue #92). */
+	UPROPERTY(Config)
+	bool bToggleBlock = false;
+
+	/** The sprint key starts and stops the sprint with each press instead of while held (Issue #92). */
+	UPROPERTY(Config)
+	bool bToggleSprint = false;
 
 	/** The field of view the tuning's ThirdPersonFOV is measured from: FieldOfView minus this is added to the camera. */
 	static constexpr float BaseFieldOfView = 75.f;

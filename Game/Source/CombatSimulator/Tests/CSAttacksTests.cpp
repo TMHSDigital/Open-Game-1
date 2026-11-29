@@ -385,7 +385,84 @@ bool FCSAttacksBufferedPressTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSAttacksStaminaTest,"CombatSimulator.CS.Attacks.StaminaRunsOutAndComesBack", CSAttacksTests::TestFlags)
+// Issue #92: block and sprint as hold (the default) or toggle. A toggled guard drops when the stamina
+// runs out and stays down; a toggled sprint stops when the character stops moving.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSAttacksToggleInputsTest, "CombatSimulator.CS.Attacks.HoldOrToggleBlockAndSprint", CSAttacksTests::TestFlags)
+bool FCSAttacksToggleInputsTest::RunTest(const FString& Parameters)
+{
+	using namespace CSAttacksTests;
+	StartPlay(this, PlaneMap, 1.5f);
+	TSharedRef<FStage> Run = MakeShared<FStage>();
+	Run->StageStart = FPlatformTime::Seconds();
+
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Run]()
+	{
+		UWorld* World = PlayWorld();
+		ACSCharacter* Player = PlayerCharacter(World);
+		UCSGuardComponent* Guard = Player ? Player->GetGuard() : nullptr;
+		UCSStaminaComponent* Stamina = Player ? Player->GetStamina() : nullptr;
+		if (!Guard || !Stamina || Run->Waited() > 10.0)
+		{
+			AddError(FString::Printf(TEXT("Stage %d did not finish"), Run->Stage));
+			return true;
+		}
+		switch (Run->Stage)
+		{
+		case 0:
+			if (Run->Waited() < 0.5)
+			{
+				return false;
+			}
+			TestFalse(TEXT("Block is held by default"), Player->IsBlockToggle());
+			Player->SetBlockInput(true);
+			TestTrue(TEXT("Held: the press raises the guard"), Guard->IsBlockHeld());
+			Player->SetBlockInput(false);
+			TestFalse(TEXT("Held: letting go lowers it"), Guard->IsBlockHeld());
+
+			Player->SetToggleInputs(true, true);
+			Player->SetBlockInput(true);
+			Player->SetBlockInput(false);
+			TestTrue(TEXT("Toggled: one press raises the guard and it stays up"), Guard->IsBlockHeld());
+			Player->SetBlockInput(true);
+			Player->SetBlockInput(false);
+			TestFalse(TEXT("Toggled: the next press lowers it"), Guard->IsBlockHeld());
+			Player->SetBlockInput(true);
+			Player->SetBlockInput(false);
+			Stamina->SetCurrent(0.f);
+			TestTrue(TEXT("Out of stamina"), Stamina->IsExhausted());
+
+			Player->SetSprintInput(true);
+			Player->SetSprintInput(false);
+			TestTrue(TEXT("Toggled: one press starts the sprint"), Player->IsSprintHeld());
+			Run->Next();
+			return false;
+		case 1:
+			if (Run->Waited() < 0.1)
+			{
+				return false;
+			}
+			TestFalse(TEXT("Out of stamina, the toggled guard dropped"), Guard->IsBlockHeld());
+			TestFalse(TEXT("Standing still, the toggled sprint stopped"), Player->IsSprintHeld());
+			Stamina->Refill();
+			Run->Next();
+			return false;
+		case 2:
+			if (Run->Waited() < 0.1)
+			{
+				return false;
+			}
+			TestFalse(TEXT("With stamina back, the guard stays down until pressed again"), Guard->IsBlockHeld());
+			Player->SetToggleInputs(false, false);
+			return true;
+		default:
+			return true;
+		}
+	}));
+	EndPlay();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSAttacksStaminaTest, "CombatSimulator.CS.Attacks.StaminaRunsOutAndComesBack", CSAttacksTests::TestFlags)
 bool FCSAttacksStaminaTest::RunTest(const FString& Parameters)
 {
 	using namespace CSAttacksTests;

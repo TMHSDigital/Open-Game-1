@@ -528,21 +528,37 @@ bool ACSCharacter::DodgeStep()
 
 void ACSCharacter::OnBlockStarted()
 {
-	if (Strike)
-	{
-		Strike->ClearBufferedStrike();  // raising the guard takes back a waiting press
-	}
-	if (Guard)
-	{
-		Guard->SetBlockHeld(true);
-	}
+	SetBlockInput(true);
 }
 
 void ACSCharacter::OnBlockCompleted()
 {
-	if (Guard)
+	SetBlockInput(false);
+}
+
+void ACSCharacter::SetToggleInputs(bool bBlock, bool bSprint)
+{
+	bToggleBlock = bBlock;
+	bToggleSprint = bSprint;
+}
+
+void ACSCharacter::SetBlockInput(bool bPressed)
+{
+	if (bPressed && Strike)
 	{
-		Guard->SetBlockHeld(false);
+		Strike->ClearBufferedStrike();  // raising the guard takes back a waiting press
+	}
+	if (!Guard)
+	{
+		return;
+	}
+	if (!bToggleBlock)
+	{
+		Guard->SetBlockHeld(bPressed);
+	}
+	else if (bPressed)
+	{
+		Guard->SetBlockHeld(!Guard->IsBlockHeld());  // each press raises or lowers it; letting go does nothing
 	}
 }
 
@@ -666,16 +682,55 @@ void ACSCharacter::OnJumpCompleted()
 
 void ACSCharacter::OnSprintStarted()
 {
-	bSprintHeld = true;
-	// Sprinting from a crouch stands the character up; Ctrl crouches again.
-	bCrouchToggled = false;
-	UpdateGaitFromInput();
+	SetSprintInput(true);
 }
 
 void ACSCharacter::OnSprintCompleted()
 {
-	bSprintHeld = false;
+	SetSprintInput(false);
+}
+
+void ACSCharacter::SetSprintInput(bool bPressed)
+{
+	if (bToggleSprint)
+	{
+		if (!bPressed)
+		{
+			return;  // letting go does nothing: the next press stops it
+		}
+		bSprintHeld = !bSprintHeld;
+	}
+	else
+	{
+		bSprintHeld = bPressed;
+	}
+	if (bSprintHeld)
+	{
+		// Sprinting from a crouch stands the character up; Ctrl crouches again.
+		bCrouchToggled = false;
+	}
 	UpdateGaitFromInput();
+}
+
+void ACSCharacter::DropToggledInputs()
+{
+	// A toggled guard drops when the guard has to (knocked down, dodging, out of stamina) and stays
+	// down until pressed again, so it never comes back up by surprise. A toggled sprint stops when the
+	// character stops moving, so walking off again is not a sprint.
+	if (bToggleBlock && Guard && Guard->IsBlockHeld())
+	{
+		const UCSStaminaComponent* StaminaNow = GetStamina();
+		if (IsRagdolled() || Guard->IsDodging() || (StaminaNow && StaminaNow->IsExhausted()))
+		{
+			Guard->SetBlockHeld(false);
+		}
+	}
+	const UCharacterMovementComponent* MoveNow = GetCharacterMovement();
+	if (bToggleSprint && bSprintHeld && MoveNow && MoveNow->GetCurrentAcceleration().IsNearlyZero())
+	{
+		bSprintHeld = false;
+		UpdateGaitFromInput();
+	}
 }
 
 void ACSCharacter::OnWalkStarted()
@@ -805,6 +860,7 @@ float ACSCharacter::ComputeSlopeSpeedFactor(const UCSMovementTuning& T) const
 void ACSCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	DropToggledInputs();
 
 	const UCSMovementTuning& T = GetActiveTuning();
 	UCharacterMovementComponent* Move = GetCharacterMovement();

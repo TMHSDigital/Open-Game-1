@@ -14,6 +14,8 @@ namespace
 	const FName ShowBruisesKey(TEXT("ShowBruises"));
 	const FName MasterVolumeKey(TEXT("MasterVolume"));
 	const FName PauseOnFocusLossKey(TEXT("PauseOnFocusLoss"));
+	const FName ToggleBlockKey(TEXT("ToggleBlock"));
+	const FName ToggleSprintKey(TEXT("ToggleSprint"));
 
 	FCSSettingRow NumberRow(FName Key, const TCHAR* Label, float Min, float Max, float Step, float Default, const TCHAR* Group = TEXT("Look"))
 	{
@@ -93,6 +95,8 @@ const TArray<FCSSettingRow>& UCSGameSettings::Rows()
 		NumberRow(HitPauseKey, TEXT("Hit pause"), 0.f, 1.f, 0.05f, 1.f, TEXT("Display")),
 		SwitchRow(ShowBruisesKey, TEXT("Show bruises"), true, TEXT("Display")),
 		NumberRow(MasterVolumeKey, TEXT("Master volume"), 0.f, 1.f, 0.05f, 1.f, TEXT("Audio")),
+		SwitchRow(ToggleBlockKey, TEXT("Toggle block"), false, TEXT("Controls")),
+		SwitchRow(ToggleSprintKey, TEXT("Toggle sprint"), false, TEXT("Controls")),
 		SwitchRow(PauseOnFocusLossKey, TEXT("Pause when the window loses focus"), true, TEXT("Game")),
 	};
 	return Table;
@@ -145,6 +149,14 @@ float UCSGameSettings::GetValue(FName Key) const
 	{
 		return bPauseOnFocusLoss ? 1.f : 0.f;
 	}
+	if (Key == ToggleBlockKey)
+	{
+		return bToggleBlock ? 1.f : 0.f;
+	}
+	if (Key == ToggleSprintKey)
+	{
+		return bToggleSprint ? 1.f : 0.f;
+	}
 	return 0.f;
 }
 
@@ -189,6 +201,14 @@ bool UCSGameSettings::SetField(FName Key, float Value)
 	else if (Key == PauseOnFocusLossKey)
 	{
 		bPauseOnFocusLoss = Value >= 0.5f;
+	}
+	else if (Key == ToggleBlockKey)
+	{
+		bToggleBlock = Value >= 0.5f;
+	}
+	else if (Key == ToggleSprintKey)
+	{
+		bToggleSprint = Value >= 0.5f;
 	}
 	else
 	{

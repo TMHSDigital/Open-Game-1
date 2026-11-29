@@ -333,6 +333,21 @@ public:
 	FVector2D GetMouseLookScale() const { return MouseLookScale; }
 	FVector2D GetStickLookScale() const { return StickLookScale; }
 
+	/**
+	 * Hold or toggle for the block and sprint keys (Issue #92), set by the game from its settings. Held
+	 * (the default): the key works while it is down. Toggled: each press switches it; a toggled guard
+	 * drops when the guard has to (knocked down, dodging, out of stamina) and stays down until pressed
+	 * again, and a toggled sprint stops when the character stops moving.
+	 */
+	void SetToggleInputs(bool bBlock, bool bSprint);
+	bool IsBlockToggle() const { return bToggleBlock; }
+	bool IsSprintToggle() const { return bToggleSprint; }
+	bool IsSprintHeld() const { return bSprintHeld; }
+
+	/** The block and sprint keys going down (true) or up, as the input does; honours SetToggleInputs. */
+	void SetBlockInput(bool bPressed);
+	void SetSprintInput(bool bPressed);
+
 	/** A look value from the mouse or the stick with its look scale applied: what turns the view. */
 	FVector2D ScaleLook(const FVector2D& Degrees, bool bFromStick) const;
 
@@ -451,6 +466,10 @@ private:
 	FVector2D StickLookScale = FVector2D(1.0, 1.0);
 
 	bool bSprintHeld = false;
+	bool bToggleBlock = false;
+	bool bToggleSprint = false;
+	/** Lets go of a toggled guard or sprint when it has to end (SetToggleInputs). */
+	void DropToggledInputs();
 	bool bWalkHeld = false;
 	bool bCrouchToggled = false;
 	bool bRagdolled = false;

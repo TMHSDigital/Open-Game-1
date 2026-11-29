@@ -83,6 +83,7 @@ void ACSPlayerController::ApplySettings()
 	{
 		Rig->SetFieldOfViewOffset(Settings->FieldOfView - UCSGameSettings::BaseFieldOfView);
 	}
+	Possessed->SetToggleInputs(Settings->bToggleBlock, Settings->bToggleSprint);
 	const float Pitch = Settings->bInvertY ? -1.f : 1.f;
 	Possessed->SetLookScale(
 		FVector2D(Settings->MouseSensitivity, Settings->MouseSensitivity * Pitch),
