@@ -23,6 +23,7 @@ void UCSLandingProbe::HandleLanded(const FHitResult& Hit)
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "CSMoveSim.h"
+#include "UObject/StrongObjectPtr.h"
 
 #include <limits>
 
@@ -321,7 +322,8 @@ bool FCSMovementLandedListenerTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	UCSLandingProbe* Probe = NewObject<UCSLandingProbe>();
+	// Held for the whole test: a garbage collection during the falls must not free it (Issue #99).
+	TStrongObjectPtr<UCSLandingProbe> Probe(NewObject<UCSLandingProbe>());
 	Probe->Listen(Sim.Character);
 
 	const float G = FMath::Abs(Sim.World.GetTestWorld()->GetGravityZ());
