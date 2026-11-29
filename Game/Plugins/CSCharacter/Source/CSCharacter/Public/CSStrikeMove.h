@@ -36,7 +36,7 @@ struct CSCHARACTER_API FCSStrikeMoveData
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CS|Strike")
 	bool bRightSide = true;
 
-	/** A kick: the leg is simulated and the foot steered. */
+	/** A kick, struck with the foot. The leg is simulated and the foot steered only when the move has no clip (the procedural fallback); with a clip the kick is animation-driven like the punches. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CS|Strike")
 	bool bLeg = false;
 
