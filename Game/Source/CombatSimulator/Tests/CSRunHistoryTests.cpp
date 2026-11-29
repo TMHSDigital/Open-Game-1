@@ -80,6 +80,64 @@ bool FCSRunHistoryBrokenLinesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// Issue #93: a line this build does not understand (another build's record, a cut-off line) stays in
+// the file when the next run is written, and a file that could not be read is not written over.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSRunHistoryKeepsUnreadTest, "CombatSimulator.CS.RunHistory.UnreadLinesAreKept", CSRunHistoryTests::TestFlags)
+bool FCSRunHistoryKeepsUnreadTest::RunTest(const FString& Parameters)
+{
+	using namespace CSRunHistoryTests;
+	const FString Good = Record(TEXT("L_Plane, 1 dummy"), 1, 4, 2, 45.f).ToJson();
+	const FString Renamed = TEXT("{\"when\":\"2026-11-20 10:00\",\"setup\":\"s\",\"end\":\"e\",\"seconds\":30,\"dealt\":1,\"knockdowns\":0,\"taken\":0,\"strikesThrownRenamed\":1,\"strikesLanded\":1}");
+	const FString Path = TempPath();
+	TestTrue(TEXT("The fixture is written"), FFileHelper::SaveStringToFile(Renamed + TEXT("\n") + Good + TEXT("\n"), *Path));
+
+	FCSRunHistory History;
+	TestTrue(TEXT("The note counts the line"), History.Load(Path).StartsWith(TEXT("1 line(s)")));
+	TestTrue(TEXT("The next run is written"), History.Add(Record(TEXT("L_Plane, 1 dummy"), 0, 2, 1, 60.f), Path));
+	FString After;
+	FFileHelper::LoadFileToString(After, *Path);
+	TestTrue(TEXT("The line not understood is still in the file, unchanged"), After.Contains(Renamed));
+	TArray<FString> Lines;
+	After.ParseIntoArrayLines(Lines);
+	TestEqual(TEXT("Old line, old run and new run"), Lines.Num(), 3);
+
+	// Unread lines count toward the cap and go first.
+	FCSRunHistory Full;
+	Full.Unread = { Renamed };
+	for (int32 i = 0; i < FCSRunHistory::MaxRuns; ++i)
+	{
+		Full.Add(Record(TEXT("A"), 0, i, 0, 30.f));
+	}
+	TestEqual(TEXT("The unread line made room first"), Full.Unread.Num(), 0);
+	TestEqual(TEXT("No run was dropped for it"), Full.Runs.Num(), FCSRunHistory::MaxRuns);
+
+	// A file that could not be read keeps its bytes.
+	const FString Before = TEXT("written by a build that is still running\n");
+	TestTrue(TEXT("The second fixture is written"), FFileHelper::SaveStringToFile(Before, *Path));
+	FCSRunHistory Unreadable;
+	Unreadable.bReadFailed = true;
+	TestFalse(TEXT("Add reports that nothing was written"), Unreadable.Add(Record(TEXT("A"), 0, 1, 0, 30.f), Path));
+	TestEqual(TEXT("The run is kept in memory"), Unreadable.Runs.Num(), 1);
+	FString Kept;
+	FFileHelper::LoadFileToString(Kept, *Path);
+	TestEqual(TEXT("The file is not replaced"), Kept, Before);
+
+#if PLATFORM_WINDOWS
+	// The real case: the file is held open without read sharing while the game starts.
+	{
+		TUniquePtr<FArchive> Lock(IFileManager::Get().CreateFileWriter(*Path, FILEWRITE_Append));
+		if (TestNotNull(TEXT("The file is held open"), Lock.Get()))
+		{
+			FCSRunHistory Locked;
+			const FString Note = Locked.Load(Path);
+			TestTrue(FString::Printf(TEXT("Load says it could not read: %s"), *Note), Locked.bReadFailed && Note.Contains(TEXT("could not be read")));
+		}
+	}
+#endif
+	IFileManager::Get().Delete(*Path);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSRunHistoryBestTest, "CombatSimulator.CS.RunHistory.BestPerSetup", CSRunHistoryTests::TestFlags)
 bool FCSRunHistoryBestTest::RunTest(const FString& Parameters)
 {

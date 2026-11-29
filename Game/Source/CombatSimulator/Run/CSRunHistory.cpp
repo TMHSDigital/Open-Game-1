@@ -110,9 +110,9 @@ FString FCSRunHistory::GetFilePath()
 int32 FCSRunHistory::Parse(const FString& Text)
 {
 	Runs.Reset();
+	Unread.Reset();
 	TArray<FString> Lines;
 	Text.ParseIntoArrayLines(Lines);
-	int32 Skipped = 0;
 	for (const FString& Line : Lines)
 	{
 		if (Line.TrimStartAndEnd().IsEmpty())
@@ -126,19 +126,34 @@ int32 FCSRunHistory::Parse(const FString& Text)
 		}
 		else
 		{
-			++Skipped;
+			Unread.Add(Line);
 		}
 	}
-	if (Runs.Num() > MaxRuns)
+	const int32 NotUnderstood = Unread.Num();
+	Trim();
+	return NotUnderstood;
+}
+
+void FCSRunHistory::Trim()
+{
+	const int32 Over = Unread.Num() + Runs.Num() - MaxRuns;
+	if (Over <= 0)
 	{
-		Runs.RemoveAt(0, Runs.Num() - MaxRuns);
+		return;
 	}
-	return Skipped;
+	const int32 FromUnread = FMath::Min(Over, Unread.Num());
+	Unread.RemoveAt(0, FromUnread);
+	if (Over > FromUnread)
+	{
+		Runs.RemoveAt(0, Over - FromUnread);
+	}
 }
 
 FString FCSRunHistory::Load(const FString& Path)
 {
 	Runs.Reset();
+	Unread.Reset();
+	bReadFailed = false;
 	if (!IFileManager::Get().FileExists(*Path))
 	{
 		return FString();
@@ -146,24 +161,31 @@ FString FCSRunHistory::Load(const FString& Path)
 	FString Text;
 	if (!FFileHelper::LoadFileToString(Text, *Path))
 	{
-		return TEXT("the run history could not be read; starting a new one");
+		bReadFailed = true;
+		return TEXT("the run history could not be read; this session's runs are kept in memory only, and the file is left as it is");
 	}
-	const int32 Skipped = Parse(Text);
-	return Skipped > 0 ? FString::Printf(TEXT("%d line(s) of the run history could not be read and were skipped"), Skipped) : FString();
+	const int32 NotUnderstood = Parse(Text);
+	return NotUnderstood > 0 ? FString::Printf(TEXT("%d line(s) of the run history could not be read; they are kept in the file unchanged"), NotUnderstood) : FString();
 }
 
 bool FCSRunHistory::Add(const FCSRunRecord& Record, const FString& Path)
 {
 	Runs.Add(Record);
-	if (Runs.Num() > MaxRuns)
-	{
-		Runs.RemoveAt(0, Runs.Num() - MaxRuns);
-	}
+	Trim();
 	if (Path.IsEmpty())
 	{
 		return true;
 	}
+	if (bReadFailed)
+	{
+		return false;  // never replace a file whose contents were not seen
+	}
 	FString Text;
+	for (const FString& Line : Unread)
+	{
+		Text += Line;
+		Text += TEXT("\n");
+	}
 	for (const FCSRunRecord& Run : Runs)
 	{
 		Text += Run.ToJson();

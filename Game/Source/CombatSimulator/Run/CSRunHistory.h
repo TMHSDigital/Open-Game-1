@@ -40,21 +40,27 @@ struct COMBATSIMULATOR_API FCSRunRecord
 
 /**
  * The finished runs on this machine, oldest first, capped at MaxRuns, kept in
- * <ProjectSavedDir>/Runs/History.jsonl (one record per line). A line that cannot be read is skipped
- * and counted, never fatal: the history is a convenience, the game runs without it.
+ * <ProjectSavedDir>/Runs/History.jsonl (one record per line). A line that cannot be read is counted,
+ * never fatal: the history is a convenience, the game runs without it. Such a line is kept as it is
+ * and written back (another build may understand it), and a file that could not be read at all is
+ * never written over (Issue #93).
  */
 struct COMBATSIMULATOR_API FCSRunHistory
 {
 	static constexpr int32 MaxRuns = 200;
 
 	TArray<FCSRunRecord> Runs;
+	/** Lines of the file that are not records this build understands, kept unchanged and written back before Runs. They count toward MaxRuns and are dropped first. */
+	TArray<FString> Unread;
+	/** True when the file existed but could not be read: Add then keeps runs in memory only, so the file is not replaced. */
+	bool bReadFailed = false;
 
 	static FString GetFilePath();
 
-	/** Replaces Runs with the file's records (the newest MaxRuns). Returns a note for the log when lines were skipped or the file could not be read; empty otherwise (also with no file). */
+	/** Replaces Runs and Unread with the file's lines (the newest MaxRuns). Returns a note for the log when lines were not understood or the file could not be read; empty otherwise (also with no file). */
 	FString Load(const FString& Path);
 
-	/** Adds a run, drops the oldest beyond MaxRuns. With a Path, writes the whole file (false if that failed). */
+	/** Adds a run, drops the oldest beyond MaxRuns. With a Path, writes the whole file, Unread lines included (false if that failed, or if the file could not be read at Load). */
 	bool Add(const FCSRunRecord& Record, const FString& Path = FString());
 
 	/** The newest Count runs, newest first. */
@@ -63,6 +69,10 @@ struct COMBATSIMULATOR_API FCSRunHistory
 	/** The best run with this setup text, or null. */
 	const FCSRunRecord* Best(const FString& Setup) const;
 
-	/** Parses the text of a history file (what Load reads); returns how many lines were skipped. */
+	/** Parses the text of a history file (what Load reads); returns how many lines were not understood (kept in Unread). */
 	int32 Parse(const FString& Text);
+
+private:
+	/** Drops Unread lines first, then the oldest runs, until at most MaxRuns lines are left. */
+	void Trim();
 };

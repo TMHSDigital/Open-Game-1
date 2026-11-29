@@ -63,7 +63,8 @@ void UCSRunStore::Initialize(FSubsystemCollectionBase& Collection)
 
 void UCSRunStore::RecordRun(const FCSRunRecord& Record)
 {
-	if (!History.Add(Record, bUseFile ? FCSRunHistory::GetFilePath() : FString()))
+	// A history that could not be read at start-up is not written over; Initialize already said so.
+	if (!History.Add(Record, bUseFile ? FCSRunHistory::GetFilePath() : FString()) && !History.bReadFailed)
 	{
 		UE_LOG(LogCombatSimulator, Warning, TEXT("UCSRunStore: the run history could not be written to %s"), *FCSRunHistory::GetFilePath());
 	}
