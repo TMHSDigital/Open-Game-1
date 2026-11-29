@@ -13,7 +13,7 @@ clip: null
 
 ## Narrative
 
-<!-- narrative -->
+A strike pressed while another is still under way is now kept and thrown as soon as the first can be cut short, so a one-two pressed a little early lands as a one-two (#91). The window is 0.4 s from the press, because every punch can only be cut short about 0.35 s after it starts. Block and sprint can each be set to hold or toggle in a new Controls group of the settings (#92); a toggled guard drops when it has to and stays down until pressed again. A Hit pause setting turns the freeze on landed hits down or off (#95). The run history now keeps lines this build cannot read instead of deleting them (#93). A strike that falls back from its clip to the old procedural path now logs a warning, and a test checks that every move's clip loads and plays (#90, steps 1 and 2; whether the fallback stays is the owner's call). The kick text no longer says the leg is simulated (#94). The fp-look-down camera, which sat inside the realistic head, is retired in favour of fp-owner-look-down, and captures and the gallery skip it from now on (#98). A movement test that read a freed object and once blocked the release gate is fixed (#99). Build 0.1.25 is on the development branch. Next: a play-test of the buffer and the toggles, which no one has tried by hand yet, and the decision on the procedural strike (#90).
 
 ## Changes
 
