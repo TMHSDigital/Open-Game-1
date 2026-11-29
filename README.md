@@ -44,8 +44,8 @@ It is an early prototype, made by one developer, and every design decision, work
 | **Phase** | Early prototype. Movement, a physics body that staggers and falls, simulation runs, five strikes (jab, straight, two hooks, a kick), a block and a dodge, stamina, and an opponent that fights back. Realistic bodies (decision 0021), motion-captured jab and cross, stand-in walking and running clips. |
 | **Engine** | Unreal Engine 5.8, C++ project in [`Game/`](Game/): a start plane, a movement gym and a capture stage |
 | **Latest block** | [Decision 0027](docs/decisions/0027-bruising-per-body-part-kept-until-reset-visual-only-for-now.md): bruising per body part, kept until reset, visual only for now |
-| **Steam** | Build 0.1.23 is live on the private development branch; the default branch has 0.1.20 (promoted 2026-11-28); the game is not publicly available yet ([setup checklist](docs/steam/SETUP-CHECKLIST.md), [build history](https://tmhsdigital.github.io/Open-Game-1/builds.html)) |
-| **Latest devlog** | [Bruising: body parts darken as they are hit](docs/devlog/2026-11-28-07-bruising-per-region-damage-that-darkens.md) |
+| **Steam** | Build 0.1.23 is live on the default branch (promoted 2026-11-28) and on the private development branch; the game is not publicly available yet ([setup checklist](docs/steam/SETUP-CHECKLIST.md), [build history](https://tmhsdigital.github.io/Open-Game-1/builds.html)) |
+| **Latest devlog** | [Build 0.1.23 promoted to default](docs/devlog/2026-11-28-08-record-the-0-1-23-promotion-to-default-a.md) |
 
 ## In the build
 
