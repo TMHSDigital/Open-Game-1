@@ -297,6 +297,18 @@ def _changed_paths(repo: Path, start_sha: str) -> list[str]:
     return sorted({p.strip() for p in committed} | {line[3:].strip().strip('"') for line in pending if len(line) > 3})
 
 
+# What the fixed cameras show: a session that changed any of it ends with captures, or the site's
+# latest shots and gallery fall behind the game (issue #97). Config is left out: a release's
+# version bump changes it without changing what is on screen.
+GAME_PATHS = ("Game/Source/", "Game/Plugins/", "Game/Content/")
+
+
+def game_changes(repo: Path, state: dict) -> list[str]:
+    """Files that change what the game shows, changed this session (docs excluded)."""
+    return [p for p in _changed_paths(repo, state["start_sha"])
+            if p.startswith(GAME_PATHS) and not p.endswith(".md")]
+
+
 def stale_docs(repo: Path, state: dict) -> list[str]:
     """What the docs still say wrong at the end of a session; empty when they are up to date.
 
@@ -325,7 +337,8 @@ def stale_docs(repo: Path, state: dict) -> list[str]:
 def end(repo: Path, capture: bool = False, clip: Path | None = None,
         contact_sheet: Path | None = None, capture_dir: Path | None = None,
         commit: bool = True, co_author: str | None = None,
-        today: datetime.date | None = None, no_ocr_ok: bool = False, docs_ok: bool = False) -> int:
+        today: datetime.date | None = None, no_ocr_ok: bool = False, docs_ok: bool = False,
+        captures_ok: bool = False) -> int:
     repo = Path(repo)
     if clip and not Path(clip).is_file():
         print(f"og session: clip not found: {clip}", file=sys.stderr)
@@ -356,6 +369,18 @@ def end(repo: Path, capture: bool = False, clip: Path | None = None,
         return 1
     for problem in stale:
         print(f"NOTE: --docs-ok: ending with: {problem}", file=sys.stderr)
+    game = game_changes(repo, state)
+    if game and not (capture or capture_dir):
+        if not captures_ok:
+            print(f"og session: {len(game)} game file(s) changed this session (for example {game[0]}) "
+                  "but no captures were taken, so the site's latest shots and gallery would fall "
+                  "behind the game.", file=sys.stderr)
+            print("Refusing to end the session without captures; nothing written. Run it again with "
+                  "--capture (or --capture-dir), or pass --captures-ok if the owner says the change "
+                  "does not show on camera.", file=sys.stderr)
+            return 1
+        print(f"NOTE: --captures-ok: ending without captures although {len(game)} game file(s) "
+              "changed.", file=sys.stderr)
 
     # 1. gather and scan source images before anything is written to docs/.
     sources: list[tuple[str, Path]] = []
@@ -551,7 +576,7 @@ def _run_session(args) -> int:
         return end(repo, capture=args.capture, clip=args.clip,
                    contact_sheet=args.contact_sheet, capture_dir=args.capture_dir,
                    commit=not args.no_commit, co_author=args.co_author,
-                   no_ocr_ok=args.no_ocr_ok, docs_ok=args.docs_ok)
+                   no_ocr_ok=args.no_ocr_ok, docs_ok=args.docs_ok, captures_ok=args.captures_ok)
     except SessionError as exc:
         print(f"og session: {exc}", file=sys.stderr)
         return 1
@@ -585,6 +610,8 @@ def add_parser(sub) -> None:
     e.add_argument("--no-commit", action="store_true")
     e.add_argument("--docs-ok", action="store_true",
                    help="end even though the docs look out of date (owner's call)")
+    e.add_argument("--captures-ok", action="store_true",
+                   help="end without captures although the game changed (owner's call)")
     e.add_argument("--co-author", help="full 'Co-Authored-By: ...' trailer line")
     m = sub.add_parser("milestone", help="tag a milestone and write its page")
     m.add_argument("n", type=int)

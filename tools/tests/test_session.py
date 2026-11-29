@@ -616,3 +616,39 @@ def test_trailer_fallback_reads_the_goal(repo):
     entry = only_entry(repo)
     assert entry.name == "2026-11-22-01-goal-from-the-trailer.md"
     assert front(entry)["goal"] == '"Goal from the trailer"'
+
+
+def game_commit(repo: Path, rel: str, msg: str) -> None:
+    path = repo / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(msg, "utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", msg)
+
+
+def test_end_refuses_a_game_change_without_captures(repo, capsys):
+    # Issue #97: sessions that changed the game ended without captures, and the site froze.
+    session.start(repo, "Change the game", today=DAY)
+    game_commit(repo, "Game/Source/CombatSimulator/Thing.cpp", "feat: a thing")
+    assert session.end(repo, today=DAY) == 1
+    err = capsys.readouterr().err
+    assert "Game/Source/CombatSimulator/Thing.cpp" in err and "--capture" in err
+    assert not list((repo / "docs").glob("devlog/*.md"))  # nothing written
+    caps = repo / "_scratch/capture"
+    png(caps / "plane-overview.png")
+    assert session.end(repo, capture_dir=caps, today=DAY) == 0
+
+
+def test_end_captures_ok_waives_and_says_so(repo, capsys):
+    session.start(repo, "Change the game", today=DAY)
+    game_commit(repo, "Game/Plugins/CSCharacter/Source/X.cpp", "fix: a thing")
+    assert session.end(repo, today=DAY, captures_ok=True) == 0
+    assert "--captures-ok" in capsys.readouterr().err
+
+
+def test_end_without_game_changes_needs_no_captures(repo):
+    session.start(repo, "Docs and tools", today=DAY)
+    game_commit(repo, "Game/Config/DefaultGame.ini", "chore: release 0.1.1")  # a version bump
+    game_commit(repo, "Game/Plugins/CSCharacter/README.md", "docs: plugin readme")
+    commit(repo, "docs: something")
+    assert session.end(repo, today=DAY) == 0
