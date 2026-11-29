@@ -414,9 +414,19 @@ function Update-ReadmeBuild([string]$Version) {
     $readme = Join-Path $RepoDir 'README.md'
     if (-not (Test-Path -LiteralPath $readme)) { return $null }
     $text = [IO.File]::ReadAllText($readme)
-    $pattern = 'Build \d+\.\d+\.\d+ is live on the private development branch'
+    # After a promotion the sentence may say one build is live on both branches ("... development
+    # branch and on the default branch"); the new build is only on development, so the promoted one
+    # keeps its own clause for the default branch.
+    $pattern = 'Build (\d+\.\d+\.\d+) is live on the private development branch( and on the default branch)?'
     if ($text -notmatch $pattern) { return $null }
-    $new = [regex]::Replace($text, $pattern, "Build $Version is live on the private development branch")
+    $new = [regex]::Replace($text, $pattern, {
+        param($m)
+        $sentence = "Build $Version is live on the private development branch"
+        if ($m.Groups[2].Success) {
+            $sentence += if ($m.Groups[1].Value -eq $Version) { ' and on the default branch' } else { "; build $($m.Groups[1].Value) is live on the default branch" }
+        }
+        $sentence
+    })
     if ($new -eq $text) { return $null }
     [IO.File]::WriteAllText($readme, $new, [Text.UTF8Encoding]::new($false))
     return 'README.md'

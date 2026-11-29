@@ -347,8 +347,9 @@ try {
     Set-Content (Join-Path $fx.Repo '_release\x\post.bbcode') 'draft'
     Set-Content (Join-Path $fx.Repo '_scratch\note.txt') 'scratch'
     Set-Content (Join-Path $fx.Repo '.env') 'UNRELATED_SETTING=1'
-    # A README whose status names the development build, as the real one does.
-    Set-Content (Join-Path $fx.Repo 'README.md') "| **Steam** | Build 0.1.0 is live on the private development branch |"
+    # A README whose status names the development build, as the real one does, right after that
+    # build was promoted: the same build on both branches.
+    Set-Content (Join-Path $fx.Repo 'README.md') "| **Steam** | Build 0.1.0 is live on the private development branch and on the default branch (promoted 2026-11-28) |"
     Invoke-Git $fx.Repo add README.md | Out-Null
     Invoke-Git $fx.Repo commit -q -m 'docs: readme' | Out-Null
     Invoke-Git $fx.Repo push -q origin HEAD:main | Out-Null
@@ -356,6 +357,7 @@ try {
     Check 'Review Focus 4: ignored-only dirty tree (_release/x, .env) passes the clean-tree gate' ($r.Code -eq 0) $r.Output
     $remoteReadme = (Invoke-Git $fx.Remote show 'main:README.md') -join "`n"
     Check 'dev names the new build in the README, in the ledger commit' ($remoteReadme -match 'Build 0\.1\.1 is live on the private development branch') $remoteReadme
+    Check 'dev keeps the promoted build on the default branch in the README, not the new one' ($remoteReadme -match 'Build 0\.1\.1 is live on the private development branch; build 0\.1\.0 is live on the default branch \(promoted 2026-11-28\)' -and $remoteReadme -notmatch '0\.1\.1 is live on the private development branch and on the default') $remoteReadme
     $steamLog = Get-Content -LiteralPath (Join-Path $fx.Work 'steamcmd.log') -Raw
     $leak = '1234560|1234561|fake_builder|55555555'  # og-secrets: allow (fake test IDs)
     Check 'steamcmd output on the console is masked (no IDs, account name or SteamID)' ($r.Output -notmatch $leak -and $r.Output -match '<STEAM_APPID>' -and $r.Output -match "Logging in user '<STEAM_BUILD_ACCOUNT>'") $r.Output
