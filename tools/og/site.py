@@ -127,6 +127,10 @@ class _Site:
                       f'<meta property="og:url" content="{_esc(self.base + rel)}">\n'
                       f'<meta property="og:image" content="{_esc(image)}">\n'
                       f'<meta name="twitter:card" content="summary_large_image">')
+            if rel != "404.html":
+                # One address per page for search engines: the home page is the site's root.
+                canonical = self.base if rel == "index.html" else self.base + rel
+                social += f'\n<link rel="canonical" href="{_esc(canonical)}">'
         repo_link = (f'<a href="https://github.com/{self.slug}">Source on GitHub</a>' if self.slug else "")
         text = _fill(self.template("base"), {"title": _esc(title), "root": root, "content": content,
                                               "description": _esc(description), "social": social,

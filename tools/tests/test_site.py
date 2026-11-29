@@ -232,6 +232,18 @@ def test_steam_status_names_the_build_live_on_each_branch():
     assert "default" not in only_dev
 
 
+def test_pages_name_their_canonical_address(repo, tmp_path):
+    (repo / ".git").mkdir()
+    (repo / ".git" / "config").write_text(
+        '[remote "origin"]\n\turl = https://github.com/Someone/project.git\n', "utf-8")
+    out = tmp_path / "_site"
+    site.build(repo, out)
+    base = "https://someone.github.io/project/"
+    assert f'<link rel="canonical" href="{base}">' in (out / "index.html").read_text("utf-8")
+    assert f'<link rel="canonical" href="{base}builds.html">' in (out / "builds.html").read_text("utf-8")
+    assert 'rel="canonical"' not in (out / "404.html").read_text("utf-8")
+
+
 def test_decisions_page_links_each_open_question_to_its_issue(repo, tmp_path):
     (repo / ".git").mkdir()
     (repo / ".git" / "config").write_text(
