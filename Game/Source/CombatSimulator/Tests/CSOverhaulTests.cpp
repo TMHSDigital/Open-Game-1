@@ -22,7 +22,9 @@
 #include "CSStrikeComponent.h"
 #include "Dom/JsonObject.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Misc/PackageName.h"
 #include "Serialization/JsonReader.h"
+#include "Settings/ProjectPackagingSettings.h"
 #include "Serialization/JsonSerializer.h"
 
 namespace CSOverhaulTests
@@ -68,6 +70,33 @@ namespace CSOverhaulTests
 			return true;
 		}));
 	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSOverhaulHitSoundsCookedTest, "CombatSimulator.CS.Overhaul.HitSoundsExistAndAreCooked", CSOverhaulTests::TestFlags)
+bool FCSOverhaulHitSoundsCookedTest::RunTest(const FString& Parameters)
+{
+	// The hit sounds are soft paths built in code, which the cooker cannot see: each must exist and
+	// lie in a folder that is always cooked, or the packaged build plays hits silently (issue #96).
+	const UCSHitFeedback* Feedback = GetDefault<UCSHitFeedback>();
+	const TArray<FDirectoryPath>& AlwaysCooked = GetDefault<UProjectPackagingSettings>()->DirectoriesToAlwaysCook;
+	int32 Count = 0;
+	for (const TArray<TSoftObjectPtr<USoundBase>>* Set : {&Feedback->HeavyHitSounds, &Feedback->HitSounds, &Feedback->BlockedSounds})
+	{
+		TestEqual(TEXT("Five sounds per kind of hit"), Set->Num(), 5);
+		for (const TSoftObjectPtr<USoundBase>& Sound : *Set)
+		{
+			++Count;
+			const FString Package = Sound.ToSoftObjectPath().GetLongPackageName();
+			TestTrue(FString::Printf(TEXT("%s exists"), *Package), FPackageName::DoesPackageExist(Package));
+			const bool bCooked = AlwaysCooked.ContainsByPredicate([&Package](const FDirectoryPath& Dir)
+			{
+				return Package.StartsWith(Dir.Path.EndsWith(TEXT("/")) ? Dir.Path : Dir.Path + TEXT("/"));
+			});
+			TestTrue(FString::Printf(TEXT("%s is in a DirectoriesToAlwaysCook folder (DefaultGame.ini)"), *Package), bCooked);
+		}
+	}
+	TestEqual(TEXT("Fifteen hit sounds"), Count, 15);
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSOverhaulSideStepTest, "CombatSimulator.CS.Overhaul.SideStepInTheStance", CSOverhaulTests::TestFlags)

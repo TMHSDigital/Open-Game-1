@@ -1,5 +1,6 @@
 #include "CSHitFeedback.h"
 
+#include "../CombatSimulator.h"
 #include "CSCharacter.h"
 #include "CSStaminaComponent.h"
 #include "EngineUtils.h"
@@ -90,6 +91,24 @@ void UCSHitFeedback::Shake(float Size, float Scale)
 void UCSHitFeedback::BeginPlay()
 {
 	Super::BeginPlay();
+	// Load every hit sound now, not on the game thread at the moment of the first hits (the hit-stop
+	// frame), and keep them loaded. A missing one is logged: the packaged build cooks them only
+	// because their folder is always cooked (DefaultGame.ini, issue #96).
+	LoadedSounds.Reset();
+	for (const TArray<TSoftObjectPtr<USoundBase>>* Set : {&HeavyHitSounds, &HitSounds, &BlockedSounds})
+	{
+		for (const TSoftObjectPtr<USoundBase>& Sound : *Set)
+		{
+			if (USoundBase* Loaded = Sound.LoadSynchronous())
+			{
+				LoadedSounds.Add(Loaded);
+			}
+			else if (!Sound.IsNull())
+			{
+				UE_LOG(LogCombatSimulator, Warning, TEXT("UCSHitFeedback: hit sound %s cannot be loaded; that hit plays no sound."), *Sound.ToString());
+			}
+		}
+	}
 	ContactHandle = UCSPhysicsBodyComponent::OnAnyContact.AddUObject(this, &UCSHitFeedback::HandleContact);
 	StrikeHandle = UCSStrikeComponent::OnStrikeLanded.AddUObject(this, &UCSHitFeedback::HandleStrikeLanded);
 	HudHandle = AHUD::OnHUDPostRender.AddUObject(this, &UCSHitFeedback::DrawMarks);

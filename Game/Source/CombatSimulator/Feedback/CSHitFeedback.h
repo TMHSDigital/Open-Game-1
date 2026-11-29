@@ -148,6 +148,10 @@ private:
 	void Shake(float Size, float Scale);
 	float DilationBefore = 1.f;
 
+	/** The hit sounds, loaded in BeginPlay and kept loaded. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<USoundBase>> LoadedSounds;
+
 	FDelegateHandle ContactHandle;
 	FDelegateHandle StrikeHandle;
 	FDelegateHandle HudHandle;
