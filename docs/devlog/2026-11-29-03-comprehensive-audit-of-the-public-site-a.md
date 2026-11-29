@@ -13,7 +13,7 @@ clip: null
 
 ## Narrative
 
-<!-- narrative -->
+The site's "latest shots" and the whole gallery still showed the white mannequin that the realistic body replaced on 2026-11-27 (#97). An audit of the live site found why: no session since 2026-11-26 had taken fixed-camera captures, because `og session end` only captures when asked and nothing checked. The rest of the site held up: all 69 pages, 200 images and files, and 101 outside links load, and the text matches the build after the morning's fixes. This session captures all 19 cameras again, so the home page and the gallery show the realistic fighters, and `og session end` now refuses to end a session that changed the game (its source, plugins or content) without captures, unless the owner waives it. The sessions from 2026-11-27 to this morning stay without stills; that gap in the gallery cannot be filled after the fact. One camera, fp-look-down, now sits inside the realistic body's head and shows it from within; it needs a new spot or the player's own view. Next: #90 and #91 from the audit.
 
 ## Changes
 
