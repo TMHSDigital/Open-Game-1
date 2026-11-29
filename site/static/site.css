@@ -92,6 +92,8 @@ table { border-collapse: collapse; display: block; overflow-x: auto; max-width: 
 th, td { border-bottom: 1px solid var(--line); padding: .45rem .8rem .45rem 0; text-align: left; vertical-align: top; }
 th { font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 
+td.id { white-space: nowrap; font-family: var(--mono); font-size: .86rem; }
+
 /* Builds: the times stay on one line, and what changed gets the room that is left. */
 .builds td { white-space: nowrap; }
 .builds td:last-child { white-space: normal; min-width: 18rem; }

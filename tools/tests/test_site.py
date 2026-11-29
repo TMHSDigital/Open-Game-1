@@ -220,6 +220,17 @@ def test_builds_page_links_commit_changes_and_release_notes(repo, tmp_path):
     assert 'data-label="What changed">second' in page
 
 
+def test_decisions_page_links_each_open_question_to_its_issue(repo, tmp_path):
+    (repo / ".git").mkdir()
+    (repo / ".git" / "config").write_text(
+        '[remote "origin"]\n\turl = https://github.com/someone/project.git\n', "utf-8")
+    out = tmp_path / "_site"
+    site.build(repo, out)
+    page = (out / "decisions.html").read_text("utf-8")
+    assert '<a href="https://github.com/someone/project/issues/1">#1</a>' in page
+    assert '<td class="id">OD-001</td>' in page
+
+
 def test_feed_lists_entries_newest_first_with_absolute_links(repo, tmp_path):
     import xml.etree.ElementTree as ET
     (repo / ".git").mkdir()

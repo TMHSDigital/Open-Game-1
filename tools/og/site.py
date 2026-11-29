@@ -260,10 +260,19 @@ class _Site:
 
     def decisions(self) -> None:
         opens = decisions.parse_open(self.read("OPEN-DECISIONS.md"))
+        slug = gh.repo_slug(self.repo)
+
+        def issue(number) -> str:
+            if not number:
+                return "-"
+            if not slug:
+                return f"#{number}"
+            return f'<a href="https://github.com/{slug}/issues/{number}">#{number}</a>'
+
         if opens:
             rows = "".join(
-                f"<tr><td>{_esc(o.id)}</td><td>{_esc(o.question)}</td><td>{_esc(o.why)}</td>"
-                f"<td>{_esc(o.blocks)}</td><td>{'#' + str(o.issue) if o.issue else '-'}</td>"
+                f'<tr><td class="id">{_esc(o.id)}</td><td>{_esc(o.question)}</td><td>{_esc(o.why)}</td>'
+                f"<td>{_esc(o.blocks)}</td><td>{issue(o.issue)}</td>"
                 f"</tr>\n" for o in opens)
             open_html = ("<table>\n<tr><th>ID</th><th>Question</th><th>Why it matters</th>"
                          f"<th>Blocks</th><th>Issue</th></tr>\n{rows}</table>")
