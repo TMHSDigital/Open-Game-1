@@ -16,6 +16,10 @@
 #                  (KE calls a function by name on every object in the world that has it).
 #   settleSeconds  game seconds to wait at this shot before the image (default 1, or the profile's
 #                  SettleSeconds for a map's first shot).
+#   retired        "YYYY-MM-DD": the camera no longer frames its subject well (a published camera is
+#                  never moved, renamed or deleted). "-Cameras all" leaves it out; naming it still
+#                  captures it. The site's gallery shows only its shots from before that date.
+#   replacedBy     the camera that takes over from a retired one (must exist).
 #
 # A camera whose map does not exist (Game/Content/<path>.umap) is skipped and recorded under
 # "skipped" in capture.json; it does not fail the run.
@@ -76,6 +80,20 @@ function Assert-Camera($Cam) {
         $Cam.PSObject.Properties['hidePlayer'] -and $Cam.hidePlayer) {
         throw "Camera '$($Cam.name)': a player view cannot hide the player."
     }
+    if ($Cam.PSObject.Properties['retired'] -and "$($Cam.retired)" -notmatch '^\d{4}-\d{2}-\d{2}$') {
+        throw "Camera '$($Cam.name)': retired must be a date, YYYY-MM-DD."
+    }
+    if ($Cam.PSObject.Properties['replacedBy'] -and -not $Cam.PSObject.Properties['retired']) {
+        throw "Camera '$($Cam.name)': replacedBy needs a retired date."
+    }
+}
+
+# "-Cameras all" means every camera that is not retired.
+function Select-Cameras($All, [string[]]$Wanted) {
+    if ($Wanted -contains 'all') { return @($All | Where-Object { -not $_.PSObject.Properties['retired'] }) }
+    $unknown = @($Wanted | Where-Object { $_ -notin @($All | ForEach-Object name) })
+    if ($unknown.Count -gt 0) { throw "Unknown camera(s): $($unknown -join ', '). Known: $(($All | ForEach-Object name) -join ', ')." }
+    return @($All | Where-Object { $_.name -in $Wanted })
 }
 
 function Invoke-CaptureRun([string]$Map, [hashtable]$Job, [string]$RunDir, [string]$RunName) {
@@ -128,15 +146,15 @@ try {
     foreach ($cam in $all) { Assert-Camera $cam }
     $dupes = @($all | Group-Object name | Where-Object Count -gt 1)
     if ($dupes.Count -gt 0) { throw "Duplicate camera names: $(($dupes | ForEach-Object Name) -join ', ')." }
+    foreach ($cam in $all) {
+        if ($cam.PSObject.Properties['replacedBy'] -and $cam.replacedBy -notin @($all | ForEach-Object name)) {
+            throw "Camera '$($cam.name)': replacedBy names an unknown camera '$($cam.replacedBy)'."
+        }
+    }
 
     # -Cameras accepts "all", several names, or one comma-separated string.
     $wanted = @($Cameras | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-    if ($wanted -contains 'all') { $selected = $all }
-    else {
-        $unknown = @($wanted | Where-Object { $_ -notin @($all | ForEach-Object name) })
-        if ($unknown.Count -gt 0) { throw "Unknown camera(s): $($unknown -join ', '). Known: $(($all | ForEach-Object name) -join ', ')." }
-        $selected = @($all | Where-Object { $_.name -in $wanted })
-    }
+    $selected = Select-Cameras $all $wanted
     if ($selected.Count -eq 0) { throw 'No cameras selected.' }
 
     $OutDir = [IO.Path]::GetFullPath($OutDir, (Get-Location).Path)

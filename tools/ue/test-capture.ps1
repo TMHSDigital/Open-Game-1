@@ -4,7 +4,8 @@
 # Asserts:
 #   - both seed cameras (stage-overview, stage-closeup) produce a PNG at their resolution;
 #   - capture.json records a full 40-char commit SHA, the date, the UE version and the cameras;
-#   - the camera with a missing map is listed under "skipped" and does not fail the run.
+#   - the camera with a missing map is listed under "skipped" and does not fail the run;
+#   - a retired camera is left out of -Cameras all, and a malformed retired date is refused.
 #
 # Needs a current editor build (tools/ue/build.ps1). Takes a minute or two (one UE process).
 # Output goes to _scratch/test-capture/<timestamp>/ (gitignored); it is kept for inspection.
@@ -38,8 +39,13 @@ try {
         name = 'missing-map'; map = '/Game/Maps/L_DoesNotExist'
         location = @(0, 0, 300); rotation = @(-30, 0, 0); fov = 70; resolution = @(640, 360); since = '2026-11-22'
     }
+    # A retired camera on a real map: -Cameras all must leave it out (Issue #98).
+    $retired = [pscustomobject]@{
+        name = 'retired-cam'; map = '/Game/Maps/L_CaptureStage'; retired = '2026-11-29'; replacedBy = 'stage-overview'
+        location = @(0, 0, 300); rotation = @(-30, 0, 0); fov = 70; resolution = @(640, 360); since = '2026-11-22'
+    }
     $camerasFile = Join-Path $outDir 'cameras.test.json'
-    ConvertTo-Json -InputObject @(@($seed | Where-Object { $_.name -in $seedNames }) + $missing) -Depth 6 |
+    ConvertTo-Json -InputObject @(@($seed | Where-Object { $_.name -in $seedNames }) + $missing + $retired) -Depth 6 |
         Set-Content -LiteralPath $camerasFile -Encoding utf8
 
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'capture.ps1') -Cameras all -OutDir $outDir -CamerasFile $camerasFile
@@ -56,6 +62,7 @@ try {
         }
     }
     Check 'missing-map.png was not written' (-not (Test-Path -LiteralPath (Join-Path $outDir 'missing-map.png')))
+    Check 'retired-cam.png was not written' (-not (Test-Path -LiteralPath (Join-Path $outDir 'retired-cam.png')))
 
     $metaPath = Join-Path $outDir 'capture.json'
     $hasMeta = Test-Path -LiteralPath $metaPath
@@ -70,7 +77,18 @@ try {
         $skipped = @($meta.skipped | Where-Object { $_.name -eq 'missing-map' })
         Check 'missing-map is listed under skipped' ($skipped.Count -eq 1)
         Check 'missing-map is not listed as captured' ('missing-map' -notin $captured)
+        Check 'retired-cam is not captured' ('retired-cam' -notin $captured)
     }
+
+    # A malformed retired date is refused before any UE process starts.
+    $bad = [pscustomobject]@{
+        name = 'bad-retired'; map = '/Game/Maps/L_CaptureStage'; retired = 'soon'
+        location = @(0, 0, 300); rotation = @(-30, 0, 0); fov = 70; resolution = @(640, 360); since = '2026-11-22'
+    }
+    $badFile = Join-Path $outDir 'cameras.bad.json'
+    ConvertTo-Json -InputObject @($bad) -Depth 6 | Set-Content -LiteralPath $badFile -Encoding utf8
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'capture.ps1') -Cameras all -OutDir (Join-Path $outDir 'bad') -CamerasFile $badFile 2>&1 | Out-Null
+    Check 'a malformed retired date is refused' ($LASTEXITCODE -ne 0) "(exit $LASTEXITCODE)"
     Write-Host "Output kept in $outDir"
 }
 catch {

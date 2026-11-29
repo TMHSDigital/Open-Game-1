@@ -258,9 +258,21 @@ class _Site:
 
     # ---- gallery ----
 
+    def retired_cameras(self) -> dict[str, dict]:
+        """Cameras with a "retired" date in captures/cameras.json: {name: camera}."""
+        try:
+            cams = json.loads(self.read("captures/cameras.json") or "[]")
+        except json.JSONDecodeError:
+            return {}
+        return {c["name"]: c for c in cams if isinstance(c, dict) and _DATE.fullmatch(str(c.get("retired", "")))}
+
     def gallery(self) -> None:
+        retired = self.retired_cameras()
         shots: dict[str, list[dict]] = {}
         for row in parse_index(self.read("captures/INDEX.md")):
+            # A retired camera's shots from its retirement date on show what it no longer frames well.
+            if row.camera in retired and row.date >= retired[row.camera]["retired"]:
+                continue
             src = re.sub(r"^docs/devlog/", "", row.path)
             shots.setdefault(row.camera, []).append({"date": row.date, "src": src})
         if not shots:
@@ -271,13 +283,18 @@ class _Site:
                 lst = sorted(shots[cam], key=lambda s: s["date"])  # stable on ties
                 data = _esc(json.dumps(lst, separators=(",", ":")))
                 last = lst[-1]
+                note = ""
+                if cam in retired:
+                    by = retired[cam].get("replacedBy")
+                    note = (f'<p class="retired">Retired {_esc(retired[cam]["retired"])}'
+                            + (f'; see {_esc(by)}' if by else "") + '.</p>\n')
                 rows.append(
                     f'<section class="cam" data-camera="{_esc(cam)}" data-shots=\'{data}\'>\n'
                     f'<h2>{_esc(cam)}</h2>\n'
                     f'<img src="{_esc(last["src"])}" alt="{_esc(cam)} on {_esc(last["date"])}">\n'
                     f'<input type="range" min="0" max="{len(lst) - 1}" value="{len(lst) - 1}"'
                     f' aria-label="Shot date for {_esc(cam)}">\n'
-                    f'<p class="when">{_esc(last["date"])}</p>\n</section>')
+                    f'<p class="when">{_esc(last["date"])}</p>\n{note}</section>')
             body = "\n".join(rows)
         self.page("gallery.html", "Gallery", "gallery", {"cameras": body},
                   "The same fixed cameras photograph Combat Simulator every session: step through each "

@@ -38,7 +38,7 @@ uv run --project tools python -c "from og.devlog import to_webp; print(to_webp('
    Optional fields (see the header of `tools/ue/capture.ps1`): `hidePlayer` (default true; character cameras set false), `view` (`camera`, or `player` for the player's own view with owner-only visibility, where `rotation` is the aim and `location`/`fov` are unused), `commands` (console commands at the start of the shot, e.g. `ke * SetView FirstPerson`, `ke * EnterRagdoll`), `settleSeconds`. The game mode spawns the character at each map's PlayerStart (L_CaptureStage: feet at (300, 300, 0), yaw 180).
 3. Run `pwsh tools/ue/capture.ps1 -Cameras <name> -OutDir _scratch/captures/<id>` and look at the image.
 
-Never rename or delete a camera that has published images; add a new one instead, so images stay comparable across dates.
+Never rename, move or delete a camera that has published images; add a new one instead, so images stay comparable across dates. When an old camera no longer frames its subject (fp-look-down sat inside the realistic head, #98), give it `"retired": "YYYY-MM-DD"` and `"replacedBy": "<new camera>"`: `-Cameras all` then leaves it out, and the site gallery shows only its shots from before that date.
 
 ## Test
 

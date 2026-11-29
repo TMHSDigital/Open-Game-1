@@ -125,6 +125,21 @@ def test_gallery_orders_by_date_per_camera(repo, tmp_path):
     assert cams["cam-one"][0]["src"] == "media/2026-11-20-a/cam-one.webp"
 
 
+def test_gallery_hides_a_retired_cameras_later_shots(repo, tmp_path):
+    # Issue #98: a camera retired on a date keeps its earlier shots and says what replaced it.
+    (repo / "docs" / "captures" / "cameras.json").write_text(json.dumps([
+        {"name": "cam-one", "retired": "2026-11-21", "replacedBy": "cam-two"},
+        {"name": "cam-two"}]), "utf-8")
+    out = tmp_path / "_site"
+    site.build(repo, out)
+    html = (out / "gallery.html").read_text("utf-8")
+    cams = {m.group(1): json.loads(m.group(2).replace("&quot;", '"'))
+            for m in re.finditer(r'data-camera="([^"]+)" data-shots=\'([^\']*)\'', html)}
+    assert [s["date"] for s in cams["cam-one"]] == ["2026-11-20"]
+    assert [s["date"] for s in cams["cam-two"]] == ["2026-11-22"]
+    assert "Retired 2026-11-21; see cam-two." in html
+
+
 def test_no_absolute_or_broken_internal_links(repo, tmp_path):
     out = tmp_path / "_site"
     site.build(repo, out)
