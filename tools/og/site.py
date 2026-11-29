@@ -309,17 +309,26 @@ class _Site:
             def cell(row: list[str], name: str) -> str:
                 return row[col[name]] if name in col and col[name] < len(row) else ""
 
+            def when(stamp: str) -> str:
+                """2026-11-29T15:57:12Z as 2026-11-29 15:57 (UTC)."""
+                m = re.fullmatch(r"(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2})?Z?", stamp)
+                return f"{m[1]} {m[2]}" if m else stamp
+
+            def span(row: list[str], branch: str) -> str:
+                """When the build was live on a branch: from - to, or from and still live."""
+                live, replaced = cell(row, f"{branch}_live_utc"), cell(row, f"{branch}_replaced_utc")
+                if not live:
+                    return '<span class="meta">-</span>'
+                end = (f"to {_esc(when(replaced))}" if replaced
+                       else '<strong class="live">live now</strong>')
+                return f'{_esc(when(live))}<br><span class="meta">{end}</span>'
+
             def render(row: list[str], prev: list[str] | None) -> str:
-                """One table row: the commit is a link, and a last cell says what changed."""
+                """One build: version, Steam build, commit, its time on each branch, what changed."""
                 version, sha = cell(row, "version"), cell(row, "git_sha")
-                tds = []
-                for i, c in enumerate(row):
-                    if slug and header[i] == "git_sha" and re.fullmatch(r"[0-9a-f]{7,40}", c):
-                        c = (f'<a href="https://github.com/{slug}/commit/{c}">'
-                             f"<code>{c[:7]}</code></a>")
-                    else:
-                        c = _esc(c)
-                    tds.append(f"<td>{c}</td>")
+                commit = _esc(sha[:7])
+                if slug and re.fullmatch(r"[0-9a-f]{7,40}", sha):
+                    commit = f'<a href="https://github.com/{slug}/commit/{sha}"><code>{sha[:7]}</code></a>'
                 links = []
                 prev_sha = cell(prev, "git_sha") if prev else ""
                 if slug and prev_sha and sha:
@@ -328,13 +337,23 @@ class _Site:
                 if slug and re.fullmatch(r"\d+\.\d+\.\d+", version):
                     links.append(f'<a href="https://github.com/{slug}/releases/tag/v{version}">'
                                  "release notes</a>")
-                tds.append(f"<td>{' | '.join(links)}</td>")
-                return "<tr>" + "".join(tds) + "</tr>\n"
+                notes = _esc(cell(row, "notes"))
+                changed = (f"{notes}<br>" if notes else "") + (
+                    f'<span class="meta">{" | ".join(links)}</span>' if links else "")
+                cells = [("Version", f"<strong>{_esc(version)}</strong>"),
+                         ("Steam build", _esc(cell(row, "build_id"))),
+                         ("Commit", commit),
+                         ("Development branch", span(row, "development")),
+                         ("Default branch", span(row, "default")),
+                         ("What changed", changed)]
+                return ("<tr>" + "".join(f'<td data-label="{label}">{value}</td>' for label, value in cells)
+                        + "</tr>\n")
 
-            th = "".join(f"<th>{_esc(h)}</th>" for h in header) + "<th>what changed</th>"
+            th = "".join(f"<th>{label}</th>" for label in
+                         ("Version", "Steam build", "Commit", "Development branch", "Default branch", "What changed"))
             trs = "".join(render(r, rows[i - 1] if i else None)
                           for i, r in reversed(list(enumerate(rows))))
-            body = f"<table>\n<tr>{th}</tr>\n{trs}</table>"
+            body = f'<table class="builds">\n<thead><tr>{th}</tr></thead>\n<tbody>\n{trs}</tbody></table>'
         else:
             body = '<p class="empty">No builds yet.</p>'
         self.page("builds.html", "Steam builds", "builds", {"builds": body},

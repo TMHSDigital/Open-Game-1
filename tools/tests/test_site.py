@@ -213,6 +213,11 @@ def test_builds_page_links_commit_changes_and_release_notes(repo, tmp_path):
     assert "changes since 0.1.0" in page
     assert "https://github.com/someone/project/releases/tag/v0.1.1" in page
     assert page.index("0.1.1") < page.index("12345")  # newest build first
+    # Readable columns, not the ledger's names; short times; the build still live says so.
+    assert "development_live_utc" not in page and "Development branch" in page
+    assert "2026-11-23 10:05" in page and "2026-11-23T10:05:00Z" not in page
+    assert "live now" in page
+    assert 'data-label="What changed">second' in page
 
 
 def test_feed_lists_entries_newest_first_with_absolute_links(repo, tmp_path):
