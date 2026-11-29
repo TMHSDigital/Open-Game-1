@@ -42,6 +42,29 @@ DESCRIPTION = ("Combat Simulator, a physics-driven combat simulator for Steam bu
                "Unreal Engine 5.8: every decision, work session and build is published here.")
 
 
+def steam_status(ledger: str) -> str:
+    """The build live on each Steam branch, from the ledger (docs/steam/BUILDS.md), as HTML."""
+    header, live = None, {}
+    for line in ledger.splitlines():
+        if not line.lstrip().startswith("|"):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if header is None:
+            header = cells
+            continue
+        row = dict(zip(header, cells))
+        if not re.fullmatch(r"\d+\.\d+\.\d+", row.get("version", "")):
+            continue
+        for branch in ("development", "default"):
+            if row.get(f"{branch}_live_utc") and not row.get(f"{branch}_replaced_utc"):
+                live[branch] = row["version"]
+    parts = [f'build <a href="builds.html">{_esc(live[b])}</a> on the {label}'
+             for b, label in (("development", "private development branch"), ("default", "default branch"))
+             if b in live]
+    text = "; ".join(parts) if parts else '<a href="builds.html">no build live</a>'
+    return text[0].upper() + text[1:] + "; the game is not publicly available yet"
+
+
 def readme_section(text: str, heading: str) -> str:
     """The markdown under `## <heading>` in a README, up to the next `## ` heading; empty if absent."""
     m = re.search(rf"^## {re.escape(heading)}\s*$(.*?)(?=^## |\Z)", text, re.M | re.S)
@@ -399,9 +422,7 @@ class _Site:
         builds = [line.split("|") for line in self.read("steam/BUILDS.md").splitlines()
                   if re.match(r"^\|\s*\d+\.\d+\.\d+\s*\|", line)]
         if builds:
-            version = builds[-1][1].strip()
-            status.append(("Steam", f'Build <a href="builds.html">{_esc(version)}</a> on the private '
-                                    "development branch; not public yet"))
+            status.append(("Steam", steam_status(self.read("steam/BUILDS.md"))))
         if entries:
             e = entries[0]
             status.append(("Last session", f'<a href="devlog/{_esc(e["id"])}.html">'

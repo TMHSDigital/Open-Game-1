@@ -220,6 +220,18 @@ def test_builds_page_links_commit_changes_and_release_notes(repo, tmp_path):
     assert 'data-label="What changed">second' in page
 
 
+def test_steam_status_names_the_build_live_on_each_branch():
+    ledger = (BUILDS_HEAD
+              + "| 0.1.0 | 1 | " + SHA + " | t | 2026-11-22T10:05:00Z | 2026-11-23T10:05:00Z | 2026-11-22T11:00:00Z | | a |\n"
+              + "| 0.1.1 | 2 | " + SHA + " | t | 2026-11-23T10:05:00Z | | | | b |\n")
+    text = site.steam_status(ledger)
+    assert '<a href="builds.html">0.1.1</a> on the private development branch' in text
+    assert '<a href="builds.html">0.1.0</a> on the default branch' in text
+    assert text.startswith("Build ")
+    only_dev = site.steam_status(BUILDS_HEAD + "| 0.1.0 | 1 | " + SHA + " | t | 2026-11-22T10:05:00Z | | | | a |\n")
+    assert "default" not in only_dev
+
+
 def test_decisions_page_links_each_open_question_to_its_issue(repo, tmp_path):
     (repo / ".git").mkdir()
     (repo / ".git" / "config").write_text(
