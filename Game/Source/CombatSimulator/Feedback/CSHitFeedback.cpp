@@ -70,7 +70,9 @@ USoundBase* UCSHitFeedback::PickSound(ECSContactResult Result, float Size, float
 
 float UCSHitFeedback::HitStopFor(float Size) const
 {
-	return FMath::Lerp(HitStopSeconds, FMath::Max(HitStopSeconds, HitStopSecondsMax), FMath::Clamp(Size / HitReferenceSize, 0.f, 1.f));
+	// Scaled by the player's Hit pause setting (0: no freeze at all).
+	return FMath::Lerp(HitStopSeconds, FMath::Max(HitStopSeconds, HitStopSecondsMax), FMath::Clamp(Size / HitReferenceSize, 0.f, 1.f))
+		* FMath::Clamp(UCSGameSettings::Get()->HitPause, 0.f, 1.f);
 }
 
 void UCSHitFeedback::Shake(float Size, float Scale)
@@ -191,16 +193,17 @@ void UCSHitFeedback::HandleStrikeLanded(ACSCharacter* Attacker, AActor* Victim, 
 		return;
 	}
 	AWorldSettings* Settings = World->GetWorldSettings();
-	if (!Settings)
+	const float Seconds = HitStopFor(LastDealtSize);
+	if (!Settings || Seconds <= 0.f)
 	{
-		return;
+		return;  // Hit pause set to 0: the world's time is left alone
 	}
 	if (HitStopUntil <= 0.0)
 	{
 		DilationBefore = Settings->TimeDilation;
 	}
 	Settings->SetTimeDilation(HitStopDilation);
-	HitStopUntil = FPlatformTime::Seconds() + HitStopFor(LastDealtSize);
+	HitStopUntil = FPlatformTime::Seconds() + Seconds;
 }
 
 void UCSHitFeedback::EndHitStop()

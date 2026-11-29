@@ -10,6 +10,7 @@
 
 #include "../CSGameSettings.h"
 #include "../CSPlayerController.h"
+#include "../Feedback/CSHitFeedback.h"
 #include "CSCameraRig.h"
 #include "Camera/CameraComponent.h"
 #include "CSDevTools.h"
@@ -69,10 +70,11 @@ bool FCSSettingsDefaultsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Field of view"), Settings->FieldOfView, UCSGameSettings::BaseFieldOfView);
 	TestTrue(TEXT("The reticle shows"), Settings->bShowReticle);
 	TestEqual(TEXT("Camera shake as tuned"), Settings->CameraShake, 1.f);
+	TestEqual(TEXT("Hit pause as tuned"), Settings->HitPause, 1.f);
 	TestEqual(TEXT("Full volume"), Settings->MasterVolume, 1.f);
 	TestTrue(TEXT("Pauses when the window loses focus"), Settings->bPauseOnFocusLoss);
 	TestTrue(TEXT("Bruises show"), Settings->bShowBruises);
-	TestEqual(TEXT("Nine rows"), UCSGameSettings::Rows().Num(), 9);
+	TestEqual(TEXT("Ten rows"), UCSGameSettings::Rows().Num(), 10);
 	for (const FCSSettingRow& Row : UCSGameSettings::Rows())
 	{
 		TestEqual(FString::Printf(TEXT("%s reads its default"), *Row.Key.ToString()), Settings->GetValue(Row.Key), Row.Default);
@@ -100,6 +102,35 @@ bool FCSSettingsUpdateClampsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("An unknown key reads as 0"), Settings->GetValue(TEXT("NoSuchKey")), 0.f);
 	TestTrue(TEXT("Not a number is accepted as the default"), Settings->Update(Mouse, std::numeric_limits<float>::quiet_NaN()));
 	TestEqual(TEXT("The default"), Settings->MouseSensitivity, 1.f);
+	return true;
+}
+
+// Issue #95: the Hit pause setting scales the hit-stop; 0 means no freeze at all.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSSettingsHitPauseTest, "CombatSimulator.CS.Settings.HitPauseScalesTheHitStop", CSSettingsTests::TestFlags)
+bool FCSSettingsHitPauseTest::RunTest(const FString& Parameters)
+{
+	using namespace CSSettingsTests;
+	const TStrongObjectPtr<UCSGameSettings> Settings = Fresh();
+	TestTrue(TEXT("Hit pause set"), Settings->Update(TEXT("HitPause"), 2.f));
+	TestEqual(TEXT("Hit pause stops at 1"), Settings->HitPause, 1.f);
+	const FCSSettingRow* Row = UCSGameSettings::FindRow(TEXT("HitPause"));
+	TestTrue(TEXT("Hit pause is in the Display group"), Row && Row->Group == FName(TEXT("Display")));
+
+	// HitStopFor reads the live settings: change the field directly (no ini write) and put it back.
+	UCSGameSettings* Live = UCSGameSettings::Get();
+	const float Before = Live->HitPause;
+	const UCSHitFeedback* Feedback = GetDefault<UCSHitFeedback>();
+	const float Size = Feedback->HitReferenceSize * 0.5f;
+	Live->HitPause = 1.f;
+	const float Full = Feedback->HitStopFor(Size);
+	Live->HitPause = 0.5f;
+	const float Half = Feedback->HitStopFor(Size);
+	Live->HitPause = 0.f;
+	const float None = Feedback->HitStopFor(Size);
+	Live->HitPause = Before;
+	TestTrue(TEXT("As tuned, a hit freezes the world"), Full > 0.f);
+	TestNearlyEqual(TEXT("Hit pause 0.5 halves the freeze"), Half, Full * 0.5f, 1.e-5f);
+	TestEqual(TEXT("Hit pause 0: no freeze"), None, 0.f);
 	return true;
 }
 
