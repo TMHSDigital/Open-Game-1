@@ -164,6 +164,10 @@ bool UCSStrikeComponent::StartMove(ECSStrikeMove Move)
 	UCSStaminaComponent* Stamina = Character ? Character->GetStamina() : nullptr;
 	bTired = Stamina && !Stamina->Spend(MoveRow.StaminaCost);
 	Clip = bUseClips && MoveRow.Clip.IsValid() ? Cast<UAnimSequenceBase>(MoveRow.Clip.TryLoad()) : nullptr;
+	if (bUseClips && !Clip)
+	{
+		WarnClipFallback(MoveRow.Clip.IsValid() ? TEXT("its clip did not load") : TEXT("it has no clip"));
+	}
 	ClipRate = bTired ? FMath::Clamp(GetTuning().TiredStrikeScale, 0.1f, 1.f) : 1.f;
 	if (MoveRow.bLeg && !Clip)
 	{
@@ -223,6 +227,10 @@ void UCSStrikeComponent::PlayClip(float Rate)
 	UAnimInstance* Anim = Body ? Body->GetAnimInstance() : nullptr;
 	if (!Anim || !Clip)
 	{
+		if (Clip)
+		{
+			WarnClipFallback(TEXT("the body has no animation instance to play it"));
+		}
 		Clip = nullptr;
 		return;
 	}
@@ -234,8 +242,23 @@ void UCSStrikeComponent::PlayClip(float Rate)
 	ClipMontage = Anim->PlaySlotAnimationAsDynamicMontage(Clip, Slot, ClipBlendInSeconds, ClipBlendOutSeconds, Rate);
 	if (!ClipMontage.IsValid())
 	{
+		WarnClipFallback(*FString::Printf(TEXT("its clip did not play in slot %s"), *Slot.ToString()));
 		Clip = nullptr;
 	}
+}
+
+void UCSStrikeComponent::WarnClipFallback(const TCHAR* Why)
+{
+	// Once per move and component: the procedural strike still plays, but differently, and it should
+	// not pass for a feel regression (Issue #90).
+	const uint32 Bit = 1u << uint32(MoveRow.Move);
+	if (ClipFallbackWarned & Bit)
+	{
+		return;
+	}
+	ClipFallbackWarned |= Bit;
+	UE_LOG(LogCSCharacter, Warning, TEXT("%s: the %s falls back to the procedural strike: %s (%s)"), *GetNameSafe(GetOwner()),
+		*FCSStrikeMoveData::Describe(MoveRow.Move), Why, *MoveRow.Clip.ToString());
 }
 
 void UCSStrikeComponent::SetClipRate(float Rate)

@@ -21,6 +21,7 @@
 #include "CSStrikeComponent.h"
 #include "CSStrikeMove.h"
 #include "CSTuningRanges.h"
+#include "Animation/AnimSequenceBase.h"
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -151,7 +152,27 @@ bool FCSAttacksRulesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSAttacksEveryMoveLandsTest, "CombatSimulator.CS.Attacks.EveryMoveLands", CSAttacksTests::TestFlags)
+// Issue #90: every move's clip resolves to an animation, so a renamed or moved asset fails here and not
+// as a feel regression in a play-test.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSAttacksEveryMoveHasAClipTest, "CombatSimulator.CS.Attacks.EveryMoveHasAClip", CSAttacksTests::TestFlags)
+bool FCSAttacksEveryMoveHasAClipTest::RunTest(const FString& Parameters)
+{
+	const TArray<FCSStrikeMoveData> Rows = FCSStrikeMoveData::Defaults();
+	TestEqual(TEXT("One row per move"), Rows.Num(), int32(ECSStrikeMove::Kick) + 1);
+	for (const FCSStrikeMoveData& Row : Rows)
+	{
+		const FString Name = FCSStrikeMoveData::Describe(Row.Move);
+		TestTrue(FString::Printf(TEXT("The %s names a clip"), *Name), Row.Clip.IsValid());
+		const UAnimSequenceBase* Clip = Cast<UAnimSequenceBase>(Row.Clip.TryLoad());
+		if (TestNotNull(FString::Printf(TEXT("The %s clip loads as an animation: %s"), *Name, *Row.Clip.ToString()), Clip))
+		{
+			TestTrue(FString::Printf(TEXT("The %s clip lasts past its active window"), *Name), Clip->GetPlayLength() > Row.ActiveEnd);
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSAttacksEveryMoveLandsTest,"CombatSimulator.CS.Attacks.EveryMoveLands", CSAttacksTests::TestFlags)
 bool FCSAttacksEveryMoveLandsTest::RunTest(const FString& Parameters)
 {
 	using namespace CSAttacksTests;
@@ -221,11 +242,12 @@ bool FCSAttacksEveryMoveLandsTest::RunTest(const FString& Parameters)
 			TestTrue(FString::Printf(TEXT("The %s is that move"), *Name), Strike->GetMove() == Case.Move);
 			TestEqual(FString::Printf(TEXT("The %s cost its stamina"), *Name), Before - Player->GetStamina()->GetCurrent(),
 				Strike->GetMoveData(Case.Move).StaminaCost, 0.5f);
+			// Every strike is an authored clip (decision 0025) that plays in the character's animation
+			// instance; the procedural fallback taking over would change its feel silently (Issue #90).
+			TestTrue(FString::Printf(TEXT("The %s plays its clip"), *Name), Strike->IsPlayingClip());
 			if (Case.Move == ECSStrikeMove::Kick)
 			{
-				// Its authored clip moves the leg (decision 0025); without one the leg is simulated and steered.
-				TestTrue(TEXT("The kick plays its clip, or the kicking leg is simulated"),
-					Strike->IsPlayingClip() || Player->GetPhysicsBody()->IsLimbSimulated(TEXT("thigh_r")));
+				TestFalse(TEXT("The clip kick does not simulate the leg"), Player->GetPhysicsBody()->IsLimbSimulated(TEXT("thigh_r")));
 			}
 			Run->Next();
 			return false;

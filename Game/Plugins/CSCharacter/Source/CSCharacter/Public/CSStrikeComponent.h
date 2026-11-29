@@ -400,6 +400,10 @@ private:
 	TObjectPtr<UAnimSequenceBase> Clip;
 	/** The montage it plays as. */
 	TWeakObjectPtr<UAnimMontage> ClipMontage;
+	/** One bit per ECSStrikeMove already warned about falling back to the procedural strike. */
+	uint32 ClipFallbackWarned = 0;
+	/** Logs, once per move, that the strike under way runs without its clip, and why. */
+	void WarnClipFallback(const TCHAR* Why);
 	/** The clip's play rate from the strike on (slower when tired). */
 	float ClipRate = 1.f;
 	/** The body was already reeling from a hit when the strike started: only a new hit breaks it off. */
