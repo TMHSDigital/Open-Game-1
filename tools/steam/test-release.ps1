@@ -699,6 +699,23 @@ try {
     $r = Invoke-Release @('dry-run')
     $uvLines = @($r.Output -split "`r?`n" | Where-Object { $_ -match '^>> uv run' })
     Check 'gates 7 and 8 run uv with --locked' ($r.Code -eq 0 -and $uvLines.Count -ge 2 -and @($uvLines | Where-Object { $_ -notmatch '^>> uv run --locked ' }).Count -eq 0) ($uvLines -join "`n")
+
+    # --- Paths with no test before: -Notes in the VDF, a GitHub failure, promoted twice ----------
+    $r = Invoke-Release @('dry-run', '-Notes', 'x" "SetLive" "default" } {')
+    $appText = (@(Get-Content (Join-Path $fx.Work 'app_build_run.vdf')) -notmatch '^\s*//') -join "`n"  # the template's comments name "default"
+    Check '-Notes cannot add a key to the app VDF: one SetLive, development' ($r.Code -eq 0 -and [regex]::Matches($appText, '"SetLive"').Count -eq 1 -and $appText -match '"SetLive" "development"' -and $appText -notmatch '"default"' -and $appText -match '"Desc" "[^"\r\n]*x SetLive default[^"\r\n]*"') $appText
+
+    $r = Invoke-Release @('dev') @{ GH_FAIL = '1' }
+    $remoteLedger = (Invoke-Git $fx.Remote show 'main:docs/steam/BUILDS.md') -join "`n"
+    Check 'a GitHub failure after the upload exits 1, keeps the pushed ledger row and says not to re-run' ($r.Code -eq 1 -and $r.Output -match 'do not re-run the upload' -and $remoteLedger -match '\| 0\.1\.1 \| 98765 \|') $r.Output
+
+    New-RecordedFixture
+    $ownerLog = Join-Path $fx.Root 'steamcmd-args-owner.log'
+    $r = Invoke-Release @('promoted', '0.1.1', '-NoGitHub') @{ FAKE_STEAMCMD_LOG = $ownerLog }
+    Check 'promoted outside Claude Code records without asking steamcmd (the owner path)' ($r.Code -eq 0 -and (Get-DefaultLive) -and -not (Test-Path -LiteralPath $ownerLog)) $r.Output
+    $liveBefore = Get-DefaultLive
+    $r = Invoke-Release @('promoted', '0.1.1', '-NoGitHub')
+    Check 'promoted a second time exits 1 and changes nothing' ($r.Code -eq 1 -and $r.Output -match 'already recorded' -and (Get-DefaultLive) -eq $liveBefore) $r.Output
 }
 finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
