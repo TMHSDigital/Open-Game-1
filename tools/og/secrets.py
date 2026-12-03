@@ -184,18 +184,25 @@ def _image_metadata_findings(data: bytes, path: str) -> list[Finding]:
         from PIL import Image
     except ImportError:
         return [Finding(path, 0, "unscannable-image", "Pillow is not installed")]
-    pieces: list[str] = []
+    pieces: dict[str, None] = {}  # ordered, and each value once
+
+    def collect(im) -> None:
+        for value in list(im.info.values()) + list(im.getexif().values()):
+            if isinstance(value, bytes):
+                value = value.decode("utf-8", "replace")
+            if isinstance(value, str):
+                pieces[value] = None
+
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
             with Image.open(io.BytesIO(data)) as im:
                 im.load()  # fully decode: detects truncated/corrupt files
+                # Metadata stored after the pixel data (PNG text chunks written after IDAT) is
+                # only read by the decode, so it is collected here as well as from a fresh open.
+                collect(im)
             with Image.open(io.BytesIO(data)) as im:
-                for value in list(im.info.values()) + list(im.getexif().values()):
-                    if isinstance(value, bytes):
-                        value = value.decode("utf-8", "replace")
-                    if isinstance(value, str):
-                        pieces.append(value)
+                collect(im)
     except Image.UnidentifiedImageError:
         return []  # genuinely not an image; nothing to read
     except Exception as exc:

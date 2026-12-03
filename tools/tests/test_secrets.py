@@ -471,3 +471,18 @@ def test_batched_index_read_matches_git_show(tmp_path):
     assert blobs["not-there.txt"] is None
     for name in names[:3]:
         assert blobs[name] == secrets._index_blob(name, tmp_path)[0]
+
+
+def test_png_text_chunk_after_the_image_data_is_scanned(tmp_path):
+    # A PNG may hold its text chunks after the pixel data (many editors write them there).
+    # Pillow only reads those once the image has been decoded.
+    import struct
+    import zlib
+    data = png(tmp_path / "plain.png").read_bytes()
+    body = b"Comment\0" + MAIL.encode()
+    chunk = (struct.pack(">I", len(body)) + b"tEXt" + body
+             + struct.pack(">I", zlib.crc32(b"tEXt" + body) & 0xFFFFFFFF))
+    iend = data.rindex(b"IEND") - 4
+    late = tmp_path / "late.png"
+    late.write_bytes(data[:iend] + chunk + data[iend:])
+    assert "private-email" in {f.rule for f in scan_image(late)}
