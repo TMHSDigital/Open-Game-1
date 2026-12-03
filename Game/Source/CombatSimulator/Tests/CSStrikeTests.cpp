@@ -14,6 +14,7 @@
 #include "CSPlayTestRig.h"
 #include "CSStrikeComponent.h"
 #include "CSTuningRanges.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "EngineUtils.h"
 
 namespace CSStrikeTests
@@ -238,6 +239,50 @@ bool FCSStrikePunchTest::RunTest(const FString& Parameters)
 		UCSRunStore::bUseFile = true;
 		return true;
 	}));
+	return true;
+}
+
+// A strike whose clip cannot play (no animation instance) falls back to the steered fist. The body
+// must not be left showing the animation over the simulation once that strike is over.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSStrikeClipFallbackTest, "CombatSimulator.CS.Strike.ClipFallbackGivesTheBodyBack", CSStrikeTests::TestFlags)
+bool FCSStrikeClipFallbackTest::RunTest(const FString& Parameters)
+{
+	using namespace CSStrikeTests;
+	StartPlay(this, PlaneMap, 1.5f);
+	TSharedRef<FStrikeRun> Run = MakeShared<FStrikeRun>();
+	Run->StageStart = FPlatformTime::Seconds();
+	AddExpectedError(TEXT("falls back to the procedural strike"), EAutomationExpectedErrorFlags::Contains, 1);
+
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Run]()
+	{
+		UWorld* World = PlayWorld();
+		ACSCharacter* Player = PlayerCharacter(World);
+		UCSStrikeComponent* Strike = Player ? Player->GetStrike() : nullptr;
+		UCSPhysicsBodyComponent* Body = Player ? Player->GetPhysicsBody() : nullptr;
+		if (!Strike || !Body || Run->Waited() > 15.0)
+		{
+			AddError(FString::Printf(TEXT("Stage %d did not finish"), Run->Stage));
+			return true;
+		}
+		if (Run->Stage == 0)
+		{
+			// Away from the map's dummy, so the punch goes at the air.
+			Place(*Player, FVector(-1500.f, -1500.f, Player->GetActorLocation().Z), 180.f);
+			Player->GetMesh()->SetAnimInstanceClass(nullptr);
+			TestNull(TEXT("The body has no animation instance"), Player->GetMesh()->GetAnimInstance());
+			TestTrue(TEXT("A jab starts all the same"), Player->StrikeWith(ECSStrikeMove::Jab));
+			TestFalse(TEXT("It is steered, not played from a clip"), Strike->IsPlayingClip());
+			Run->Next();
+			return false;
+		}
+		if (Strike->GetPhase() != ECSStrikePhase::None)
+		{
+			return false;
+		}
+		TestEqual(TEXT("With the strike over, the body shows its simulation again"), Body->GetAnimationOverride(), 0.f);
+		return true;
+	}));
+	EndPlay();
 	return true;
 }
 

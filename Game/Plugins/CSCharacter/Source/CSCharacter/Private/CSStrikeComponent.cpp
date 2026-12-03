@@ -255,7 +255,20 @@ bool UCSStrikeComponent::StartMove(ECSStrikeMove Move)
 		// The draw back plays at the rate that fills the wind-up (slower for a tell).
 		const float Windup = GetWindupSeconds();
 		PlayClip(Windup > UE_SMALL_NUMBER ? MoveRow.ActiveStart / Windup : ClipRate);
-		SetAnimationOverride(1.f);
+		// PlayClip drops the clip when it cannot play: the strike is then steered, and the override
+		// must not be set, because only a clip strike takes it off again when it ends.
+		if (Clip)
+		{
+			SetAnimationOverride(1.f);
+		}
+		else if (MoveRow.bLeg)
+		{
+			// A kick that lost its clip here: its leg is simulated like any steered kick's.
+			if (UCSPhysicsBodyComponent* LegBody = Character ? Character->GetPhysicsBody() : nullptr)
+			{
+				LegBody->SetLimbSimulated(KickBones[2], true);
+			}
+		}
 	}
 	if (GetWindupSeconds() > 0.f)
 	{
