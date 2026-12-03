@@ -654,6 +654,17 @@ try {
     Check 'outside the test harness, -SteamCmd <script> is refused (40) and promoted records nothing' ($r.Code -eq 40 -and -not (Get-DefaultLive) -and (Get-RemoteMain) -eq $remoteBefore -and (Get-GhCalls).Count -eq 0) $r.Output
     $r = Invoke-Release @('promoted', '0.1.1') ($outside + @{ STEAMCMD_PATH = $fxFake }) -NoDefaults -Script $fxRelease
     Check 'outside the test harness, STEAMCMD_PATH=<script> is refused (40) and promoted records nothing' ($r.Code -eq 40 -and -not (Get-DefaultLive) -and (Get-RemoteMain) -eq $remoteBefore -and (Get-GhCalls).Count -eq 0) $r.Output
+
+    # --- promoted records from main only -----------------------------------------------------------
+    # The ledger commit is pushed as HEAD:main, so from another branch it would publish that branch.
+    New-RecordedFixture
+    Invoke-Git $fx.Repo checkout -q -b feature | Out-Null
+    Set-Content (Join-Path $fx.Repo 'docs\devlog\2026-11-23-01-wip.md') "# Not for main yet`r`n"
+    Invoke-Git $fx.Repo add -A | Out-Null
+    Invoke-Git $fx.Repo commit -q -m 'wip: not for main yet' | Out-Null
+    $remoteBefore = Get-RemoteMain
+    $r = Invoke-Release @('promoted', '0.1.1', '-NoGitHub')
+    Check 'promoted on another branch exits 11, records nothing and pushes nothing to main' ($r.Code -eq 11 -and -not (Get-DefaultLive) -and (Get-RemoteMain) -eq $remoteBefore) $r.Output
 }
 finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue

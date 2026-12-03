@@ -834,6 +834,12 @@ function Invoke-Promoted {
     $ledger = Read-Ledger $LedgerPath
     $row = Get-RowOrStop $ledger $Version
     if ($row.default_live_utc -and -not $row.default_replaced_utc) { Stop-Release 1 "$Version is already recorded as live on default ($($row.default_live_utc))." }
+    if (-not $SkipGitGates) {
+        # The ledger commit is pushed as HEAD:main (Save-LedgerCommit), so from any other branch it
+        # would publish that branch's commits on main. Same rule and exit code as gate 1.
+        $onBranch = ((Invoke-Git rev-parse --abbrev-ref HEAD) | Out-String).Trim()
+        if ($onBranch -ne 'main') { Stop-Release 11 "Not recording $Version as live on default: on '$onBranch'; the ledger is committed and pushed from main only. Nothing was recorded." }
+    }
     $draft = Join-Path $RepoDir "_release\$Version"
     $notesFile = Join-Path $draft 'github-release.md'
     if (Test-Path -LiteralPath $draft) {
