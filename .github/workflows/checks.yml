@@ -25,6 +25,29 @@ jobs:
         run: uv run --locked --project tools pytest tools/tests -q
       - name: Repo checks (secrets scan of all tracked files, asset licenses, decisions)
         run: uv run --locked --project tools python -m og check --tracked --lfs-pointers-ok
+      - name: Commit messages (secrets scan, as the commit-msg hook does)
+        # Messages are published with the commits and the scan above only reads files. The hook
+        # is opt-in (git config core.hooksPath tools/hooks), so CI scans them too: every commit
+        # in the push or pull request, or only the head commit when the range is not known
+        # (a new branch).
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
+            commits=$(git rev-list "${BASE}..${HEAD_SHA}")
+          else
+            commits="${HEAD_SHA}"
+          fi
+          status=0
+          for c in $commits; do
+            git log -1 --format=%B "$c" > "${RUNNER_TEMP}/commit-message.txt"
+            if ! uv run --locked --project tools python -m og secrets "${RUNNER_TEMP}/commit-message.txt"; then
+              echo "::error::The message of commit $c looks like it contains a secret."
+              status=1
+            fi
+          done
+          exit $status
 
   docs-and-site:
     # The README and the site are the project's public face: the README's status must name the
