@@ -462,6 +462,48 @@ bool FCSAttacksToggleInputsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// Toggle block or sprint switched back to hold in the settings while one is on: no key is down, so
+// nothing would ever let go of it. It has to end with the setting.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSAttacksToggleBackToHoldTest, "CombatSimulator.CS.Attacks.ToggleBackToHoldLetsGo", CSAttacksTests::TestFlags)
+bool FCSAttacksToggleBackToHoldTest::RunTest(const FString& Parameters)
+{
+	FCSBareCharacterWorld Sim;
+	if (!Sim.Init(*this, nullptr))
+	{
+		return false;
+	}
+	ACSCharacter* Character = Sim.Character;
+	const UCSGuardComponent* Guard = Character->GetGuard();
+	if (!TestNotNull(TEXT("The character has a guard"), Guard))
+	{
+		return false;
+	}
+	Character->SetToggleInputs(true, true);
+	Character->SetBlockInput(true);
+	Character->SetBlockInput(false);
+	Character->SetSprintInput(true);
+	Character->SetSprintInput(false);
+	TestTrue(TEXT("Toggled: the guard stays up with the key let go"), Guard->IsBlockHeld());
+	TestTrue(TEXT("Toggled: the sprint stays on with the key let go"), Character->IsSprintHeld());
+
+	// The settings are applied again whenever any of them changes: the same choice changes nothing.
+	Character->SetToggleInputs(true, true);
+	TestTrue(TEXT("The same setting again leaves the guard up"), Guard->IsBlockHeld());
+	TestTrue(TEXT("And the sprint on"), Character->IsSprintHeld());
+
+	Character->SetToggleInputs(false, false);
+	TestFalse(TEXT("Back to hold: the guard is let go"), Guard->IsBlockHeld());
+	TestFalse(TEXT("Back to hold: the sprint is let go"), Character->IsSprintHeld());
+	TestEqual(TEXT("And the gait is a jog again"), Character->GetGait(), ECSGait::Jog);
+
+	// Hold still works as hold afterwards.
+	Character->SetBlockInput(true);
+	TestTrue(TEXT("Held: the press raises the guard"), Guard->IsBlockHeld());
+	Character->SetBlockInput(false);
+	TestFalse(TEXT("Held: letting go lowers it"), Guard->IsBlockHeld());
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSAttacksStaminaTest, "CombatSimulator.CS.Attacks.StaminaRunsOutAndComesBack", CSAttacksTests::TestFlags)
 bool FCSAttacksStaminaTest::RunTest(const FString& Parameters)
 {

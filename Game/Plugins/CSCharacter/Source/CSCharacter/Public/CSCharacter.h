@@ -337,7 +337,8 @@ public:
 	 * Hold or toggle for the block and sprint keys (Issue #92), set by the game from its settings. Held
 	 * (the default): the key works while it is down. Toggled: each press switches it; a toggled guard
 	 * drops when the guard has to (knocked down, dodging, out of stamina) and stays down until pressed
-	 * again, and a toggled sprint stops when the character stops moving.
+	 * again, and a toggled sprint stops when the character stops moving. Switching a key back from
+	 * toggled to held lets go of a guard or sprint that a press had left on.
 	 */
 	void SetToggleInputs(bool bBlock, bool bSprint);
 	bool IsBlockToggle() const { return bToggleBlock; }
