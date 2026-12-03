@@ -13,7 +13,8 @@
 # -Branch exists only to be refused: anything but 'development' exits 40.
 # Test overrides: -BuildDir -LedgerPath -SteamCmd -SkipGitGates -NoGitHub -RepoDir -WorkDir -CheckCommand.
 # -SkipGitGates, -CheckCommand, -LedgerPath, -RepoDir and -NoGitHub are refused (exit 40) outside the
-# test harness: a real release runs every gate.
+# test harness: a real release runs every gate. So is a steamcmd that is a .ps1 script (the fake),
+# whether it comes from -SteamCmd, STEAMCMD_PATH or .env.
 #
 # Gate 11 runs after packaging: it starts the staged Shipping build once (-CSSmokeTest) and needs a
 # desktop session (it opens a small window).
@@ -27,8 +28,9 @@
 # promotion (promoted) once steamcmd shows that build live on the default branch (decision 0024).
 # No script ever sets the default branch live: the owner does, in Steamworks.
 #
-# IDs come from environment variables. If one is not set, only these keys are read from .env:
-# STEAM_APPID, STEAM_DEPOT_WIN, STEAM_BUILD_ACCOUNT, STEAMCMD_PATH. Values are never printed.
+# IDs come from the repo's gitignored .env file or from environment variables. Only these keys are
+# read from .env: STEAM_APPID, STEAM_DEPOT_WIN, STEAM_BUILD_ACCOUNT, STEAMCMD_PATH. A non-empty .env
+# value wins over an inherited environment variable (Import-SteamEnv). Values are never printed.
 # steamcmd output is masked (Protect-SteamOutput) before it is shown or written to the log.
 # No password is stored anywhere: steamcmd asks for it (and Steam Guard) on first login and caches a
 # session in its own folder.
@@ -404,8 +406,10 @@ function New-Deployment([string]$Environment, [string]$Ref, [string]$Description
     Write-Host "Recorded a $Environment deployment for $Ref."
 }
 
-# Gates 7 and 8 run `og check`, the one list of repo checks that the hook and CI also use.
-function Get-OgSecretsCommand { @('uv', 'run', '--project', $ToolsDir, 'python', '-m', 'og', 'check', '--only', 'secrets') }
+# Gates 7 and 8 run `og check`, the one list of repo checks that the hook and CI also use. Like
+# them, the gates run uv with --locked: a uv.lock that lags pyproject.toml stops the gate instead
+# of being rewritten (which would also dirty the tree after gate 2 passed).
+function Get-OgSecretsCommand { @('uv', 'run', '--locked', '--project', $ToolsDir, 'python', '-m', 'og', 'check', '--only', 'secrets') }
 
 # The README's status names the build live on the development branch ("Build X.Y.Z is live on the
 # private development branch"); the docs check fails when it lags the ledger. Kept in step here, in
@@ -487,7 +491,7 @@ function Invoke-UploadGates($m, $ledger, [string]$iniPath) {
         $code = Invoke-Check 'tests' @('pwsh', '-NoProfile', '-File', (Join-Path $PSScriptRoot '..\ue\test.ps1'))
         if ($code -ne 0) { return "Unreal automation tests failed (exit $code)." }
         if ($CheckCommand) { return }
-        $code = Invoke-Check 'tests' @('uv', 'run', '--project', $ToolsDir, 'python', '-m', 'pytest', (Join-Path $ToolsDir 'tests'), '-q')
+        $code = Invoke-Check 'tests' @('uv', 'run', '--locked', '--project', $ToolsDir, 'python', '-m', 'pytest', (Join-Path $ToolsDir 'tests'), '-q')
         if ($code -ne 0) { "repo checks (pytest) failed (exit $code)." }
     }
     Invoke-Gate 7 'secret scan clean' {
@@ -504,7 +508,7 @@ function Invoke-UploadGates($m, $ledger, [string]$iniPath) {
         if ($code -ne 0) { "og check: the secrets scan reported findings in tracked files or -Notes (exit $code)." }
     }
     Invoke-Gate 8 'asset and decision checks clean' {
-        $code = Invoke-Check 'assets' @('uv', 'run', '--project', $ToolsDir, 'python', '-m', 'og', 'check', '--only', 'assets', '--only', 'decisions')
+        $code = Invoke-Check 'assets' @('uv', 'run', '--locked', '--project', $ToolsDir, 'python', '-m', 'og', 'check', '--only', 'assets', '--only', 'decisions')
         if ($code -ne 0) { "og check failed for the asset ledger or the decisions (exit $code)." }
     }
     Invoke-Gate 9 'Steam env vars' {
@@ -668,8 +672,18 @@ function Invoke-Upload {
         Set-ProjectVersion $iniPath $version
         if ($SkipGitGates) { Write-Host "ProjectVersion bumped to $version (not committed: -SkipGitGates)." }
         else {
-            Invoke-Git add '--' 'Game/Config/DefaultGame.ini' | Out-Null
-            Invoke-Git commit -q -m "chore: release $version" '--' 'Game/Config/DefaultGame.ini' | Out-Null
+            try {
+                Invoke-Git add '--' 'Game/Config/DefaultGame.ini' | Out-Null
+                Invoke-Git commit -q -m "chore: release $version" '--' 'Game/Config/DefaultGame.ini' | Out-Null
+            }
+            catch {
+                # A commit that fails (a pre-commit hook, for one) must not leave the bumped ini
+                # behind: the tree would be dirty and the next run would stop at gate 2.
+                $why = $_.Exception.Message.Trim()
+                & git -C $RepoDir reset -q HEAD '--' 'Game/Config/DefaultGame.ini' 2>&1 | Out-Null
+                & git -C $RepoDir checkout -q '--' 'Game/Config/DefaultGame.ini' 2>&1 | Out-Null
+                throw "The version bump to $version could not be committed and was undone; nothing was packaged or uploaded. ($why)"
+            }
             $bumpCommitted = $true
             Write-Host "ProjectVersion bumped to $version and committed (pushed after the upload)."
         }
@@ -810,7 +824,7 @@ function Invoke-Promote {
         '1. Fill the [narrative] marker in post.bbcode and github-release.md (the release skill drafts it from the devlogs listed in patch-notes.md).',
         "2. Steamworks, SteamPipe, Builds: set BuildID $($row.build_id) live on the default branch, then publish. No script ever does this.",
         '3. Publish post.bbcode as a Steam event (Community, Events and Announcements).',
-        "4. Then run, in your own terminal: pwsh tools/steam/release.ps1 promoted $Version"
+        "4. Then record it: pwsh tools/steam/release.ps1 promoted $Version (inside Claude Code it records only once Steam shows the build live on default; decision 0024)."
     )
     Set-Content -LiteralPath (Join-Path $draft 'checklist.md') -Value $check -Encoding utf8
     Write-Host "Drafted $draft (post.bbcode, patch-notes.md, github-release.md, checklist.md): $($subjects.Count) commit(s), $($devlogs.Count) devlog(s) $since."
@@ -833,6 +847,12 @@ function Invoke-Promoted {
     $ledger = Read-Ledger $LedgerPath
     $row = Get-RowOrStop $ledger $Version
     if ($row.default_live_utc -and -not $row.default_replaced_utc) { Stop-Release 1 "$Version is already recorded as live on default ($($row.default_live_utc))." }
+    if (-not $SkipGitGates) {
+        # The ledger commit is pushed as HEAD:main (Save-LedgerCommit), so from any other branch it
+        # would publish that branch's commits on main. Same rule and exit code as gate 1.
+        $onBranch = ((Invoke-Git rev-parse --abbrev-ref HEAD) | Out-String).Trim()
+        if ($onBranch -ne 'main') { Stop-Release 11 "Not recording $Version as live on default: on '$onBranch'; the ledger is committed and pushed from main only. Nothing was recorded." }
+    }
     $draft = Join-Path $RepoDir "_release\$Version"
     $notesFile = Join-Path $draft 'github-release.md'
     if (Test-Path -LiteralPath $draft) {
@@ -855,13 +875,31 @@ function Invoke-Promoted {
         }
     }
 
+    $headBefore = if ($SkipGitGates) { $null } else { ((Invoke-Git rev-parse HEAD) | Out-String).Trim() }
     $now = Get-UtcNow
     foreach ($r in $ledger.Rows) { if ($r -ne $row -and $r.default_live_utc -and -not $r.default_replaced_utc) { $r.default_replaced_utc = $now } }
     $row.default_live_utc = $now
     $row.default_replaced_utc = ''
     Write-Ledger $ledger
     Write-Host "Recorded $Version (BuildID $($row.build_id)) live on default at $now."
-    Save-LedgerCommit "docs: record Steam build $Version live on default"
+    try { Save-LedgerCommit "docs: record Steam build $Version live on default" }
+    catch {
+        # Nothing changed on Steam, so a record that could not be published is taken back. Left in
+        # place, the local ledger would say "live on default", the next 'promoted' would refuse it
+        # as already recorded, and the GitHub release would never be updated.
+        $why = $_.Exception.Message.Trim()
+        $ledgerRel = [IO.Path]::GetRelativePath($RepoDir, $LedgerPath)
+        $undone = $false
+        try {
+            if (((Invoke-Git rev-parse HEAD) | Out-String).Trim() -ne $headBefore) { Invoke-Git reset -q --soft $headBefore | Out-Null }
+            Invoke-Git reset -q HEAD '--' $ledgerRel | Out-Null
+            Invoke-Git checkout -q '--' $ledgerRel | Out-Null
+            $undone = $true
+        }
+        catch { Write-Warning "The ledger change could not be undone: $($_.Exception.Message.Trim())" }
+        if ($undone) { Stop-Release 1 "$Version was not recorded as live on default: the ledger commit or its push failed, and the ledger change was undone. Fix the cause and run it again. ($why)" }
+        Stop-Release 1 "The ledger row for $Version is written to $LedgerPath, but its commit or push failed: commit and push it by hand. ($why)"
+    }
 
     if ($NoGitHub) { Write-Host 'GitHub release edit and deployment skipped (-NoGitHub).'; return }
     try {
@@ -895,6 +933,13 @@ try {
         if ($env:RELEASE_TEST_MODE -ne '1' -or ($Mode -in 'dev', 'upload-only', 'preview' -and -not $fake)) {
             Stop-Release 40 "Refusing test-only switch(es) -$($testOnly -join ', -') outside tools/steam/test-release.ps1. A real release runs every gate."
         }
+    }
+    # A script as steamcmd is the test's fake (Get-SteamCmdLaunch runs it through pwsh). Outside the
+    # test harness it is refused wherever it came from (-SteamCmd, STEAMCMD_PATH, .env): it must not
+    # answer for Steam when 'promoted' asks what is live on default (decision 0024), nor stand in
+    # for an upload that then gets a ledger row and a GitHub release.
+    if ($env:RELEASE_TEST_MODE -ne '1' -and $SteamCmd -like '*.ps1') {
+        Stop-Release 40 'Refusing a PowerShell script as steamcmd outside tools/steam/test-release.ps1. Point STEAMCMD_PATH at steamcmd.exe.'
     }
 
     $branchProblem = Test-ReleaseBranch $Branch

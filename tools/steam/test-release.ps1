@@ -102,6 +102,7 @@ if ($i -ge 0) { $entry.input = Get-Content -LiteralPath $args[$i + 1] -Raw }
 $n = [array]::IndexOf($args, '--notes-file')
 if ($n -ge 0) { $entry.notes = Get-Content -LiteralPath $args[$n + 1] -Raw }
 Add-Content -LiteralPath $env:GH_RECORD -Value ($entry | ConvertTo-Json -Compress -Depth 5)
+if ($env:GH_FAIL) { Write-Output 'gh: simulated failure'; exit 1 }
 if (@($args | Where-Object { "$_" -match '/deployments$' }).Count -gt 0) { Write-Output '4242' }
 exit 0
 '@
@@ -147,13 +148,13 @@ function New-Fixture {
 }
 
 # Runs release.ps1 in a child pwsh with test env vars; restores the parent env afterwards.
-function Invoke-Release([string[]]$Arguments, [hashtable]$EnvOverride = @{}, [switch]$NoDefaults) {
+function Invoke-Release([string[]]$Arguments, [hashtable]$EnvOverride = @{}, [switch]$NoDefaults, [string]$Script = $release) {
     $envVars = [ordered]@{
         STEAM_APPID = '1234560'; STEAM_DEPOT_WIN = '1234561'; STEAM_BUILD_ACCOUNT = 'fake_builder'  # og-secrets: allow (fake test IDs)
         STEAMCMD_PATH = $null; CLAUDECODE = $null; UE_ROOT = $ue58; RELEASE_TEST_MODE = '1'
         FAKE_STEAMCMD_MODE = 'ok'; FAKE_STEAMCMD_BUILDID = '98765'; FAKE_STEAMCMD_BRANCHES = $null
         FAKE_CHECK_FAIL = $null; FAKE_CHECK_REAL = $null; FAKE_STEAMCMD_INFO = $null; FAKE_STEAMCMD_LOG = $null
-        GH_RECORD = $script:fx.Record; PATH = "$shimDir;$env:PATH"
+        GH_RECORD = $script:fx.Record; GH_FAIL = $null; PATH = "$shimDir;$env:PATH"
     }
     foreach ($k in $EnvOverride.Keys) { $envVars[$k] = $EnvOverride[$k] }
     $saved = @{}
@@ -167,7 +168,7 @@ function Invoke-Release([string[]]$Arguments, [hashtable]$EnvOverride = @{}, [sw
             '-SteamCmd', $fakeSteamcmd, '-CheckCommand', $checkCmd, '-SkipPackage')
     }
     try {
-        $out = & pwsh -NoProfile -File $release @Arguments @base 2>&1
+        $out = & pwsh -NoProfile -File $Script @Arguments @base 2>&1
         [pscustomobject]@{ Code = $LASTEXITCODE; Output = ($out | Out-String) }
     }
     finally {
@@ -556,6 +557,7 @@ try {
     Check 'promote: patch notes list commits and devlogs since the last default build' ($notes -match 'third change' -and $notes -notmatch 'second change' -and $notes -match '2026-11-22-01-third\.md') $notes
     $checklist = if (Test-Path (Join-Path $draft 'checklist.md')) { Get-Content (Join-Path $draft 'checklist.md') -Raw } else { '' }
     Check 'promote: checklist says set live on default, publish post, then run promoted' ($checklist -match 'default' -and $checklist -match 'post\.bbcode' -and $checklist -match 'release\.ps1 promoted 0\.1\.1') $checklist
+    Check 'promote: checklist does not keep promoted to the owner''s terminal (decision 0024)' ($checklist -notmatch 'your own terminal' -and $checklist -match 'decision 0024') $checklist
     Check 'promote changes no tracked file' (-not (Invoke-Git $fx.Repo status --porcelain) -and -not $statusBefore)
     Check 'promote makes no gh calls' ((Get-GhCalls).Count -eq 0)
 
@@ -620,6 +622,100 @@ try {
     Check 'status: no branches block is "Steam state: unknown", not MISMATCH' ($r.Code -eq 0 -and $r.Output -match 'Steam state: unknown' -and $r.Output -notmatch 'MISMATCH') $r.Output
     $r = Invoke-Release @('status') @{ STEAM_BUILD_ACCOUNT = $null }
     Check 'status without Steam access still shows the ledger and checklist' ($r.Code -eq 0 -and $r.Output -match 'Add the depot' -and $r.Output -match '0\.1\.1') $r.Output
+
+    # A fixture whose ledger, committed and pushed, holds build 0.1.1 (BuildID 98765), live on
+    # development and not yet on default.
+    function New-RecordedFixture {
+        New-Fixture | Out-Null
+        $row = "| 0.1.1 | 98765 | $($fx.Head) | 2026-11-03T10:00:00Z | 2026-11-03T10:00:00Z | | | | |"
+        Set-Content -LiteralPath $fx.Ledger -Value ($ledgerHeader + "`r`n" + $row)
+        Invoke-Git $fx.Repo commit -q -am 'docs: ledger' | Out-Null
+        Invoke-Git $fx.Repo push -q origin HEAD:main | Out-Null
+    }
+    function Get-RemoteMain { ((Invoke-Git $fx.Remote rev-parse main) | Out-String).Trim() }
+    function Get-DefaultLive { $rows = Get-LedgerRows $fx.Ledger; [string](@($rows | Where-Object version -eq '0.1.1')[0].default_live_utc) }
+
+    # --- A script standing in for steamcmd is refused outside the test harness -------------------
+    # Inside Claude Code, promoted records only what steamcmd shows live on default (decision 0024),
+    # so the fake must not be able to answer for Steam there. release.ps1 runs from a copy inside the
+    # fixture repo, so no test-only switch is involved.
+    New-RecordedFixture
+    New-Item -ItemType Directory -Force -Path (Join-Path $fx.Repo 'tools\steam'), (Join-Path $fx.Repo 'tools\ue') | Out-Null
+    Copy-Item -LiteralPath $release, $fakeSteamcmd -Destination (Join-Path $fx.Repo 'tools\steam')
+    Copy-Item -LiteralPath (Join-Path $realRoot 'tools\ue\env.ps1') -Destination (Join-Path $fx.Repo 'tools\ue')
+    Invoke-Git $fx.Repo add -A | Out-Null
+    Invoke-Git $fx.Repo commit -q -m 'chore: tools' | Out-Null
+    Invoke-Git $fx.Repo push -q origin HEAD:main | Out-Null
+    $fxRelease = Join-Path $fx.Repo 'tools\steam\release.ps1'
+    $fxFake = Join-Path $fx.Repo 'tools\steam\fake-steamcmd.ps1'
+    $remoteBefore = Get-RemoteMain
+    $outside = @{ CLAUDECODE = '1'; RELEASE_TEST_MODE = $null; FAKE_STEAMCMD_BRANCHES = 'public=98765' }
+    $r = Invoke-Release @('promoted', '0.1.1', '-SteamCmd', $fxFake) $outside -NoDefaults -Script $fxRelease
+    Check 'outside the test harness, -SteamCmd <script> is refused (40) and promoted records nothing' ($r.Code -eq 40 -and -not (Get-DefaultLive) -and (Get-RemoteMain) -eq $remoteBefore -and (Get-GhCalls).Count -eq 0) $r.Output
+    $r = Invoke-Release @('promoted', '0.1.1') ($outside + @{ STEAMCMD_PATH = $fxFake }) -NoDefaults -Script $fxRelease
+    Check 'outside the test harness, STEAMCMD_PATH=<script> is refused (40) and promoted records nothing' ($r.Code -eq 40 -and -not (Get-DefaultLive) -and (Get-RemoteMain) -eq $remoteBefore -and (Get-GhCalls).Count -eq 0) $r.Output
+
+    # --- promoted records from main only -----------------------------------------------------------
+    # The ledger commit is pushed as HEAD:main, so from another branch it would publish that branch.
+    New-RecordedFixture
+    Invoke-Git $fx.Repo checkout -q -b feature | Out-Null
+    Set-Content (Join-Path $fx.Repo 'docs\devlog\2026-11-23-01-wip.md') "# Not for main yet`r`n"
+    Invoke-Git $fx.Repo add -A | Out-Null
+    Invoke-Git $fx.Repo commit -q -m 'wip: not for main yet' | Out-Null
+    $remoteBefore = Get-RemoteMain
+    $r = Invoke-Release @('promoted', '0.1.1', '-NoGitHub')
+    Check 'promoted on another branch exits 11, records nothing and pushes nothing to main' ($r.Code -eq 11 -and -not (Get-DefaultLive) -and (Get-RemoteMain) -eq $remoteBefore) $r.Output
+
+    # --- promoted: a ledger commit that cannot be pushed is undone --------------------------------
+    New-RecordedFixture
+    $hook = Join-Path $fx.Remote 'hooks\pre-receive'
+    [IO.File]::WriteAllText($hook, "#!/bin/sh`nwhile read old new ref; do`n  if git log -1 --format=%s `"`$new`" | grep -q '^docs: record Steam build'; then echo 'ledger push rejected'; exit 1; fi`ndone`nexit 0`n")
+    $headBefore = ((Invoke-Git $fx.Repo rev-parse HEAD) | Out-String).Trim()
+    $r = Invoke-Release @('promoted', '0.1.1')
+    $headNow = ((Invoke-Git $fx.Repo rev-parse HEAD) | Out-String).Trim()
+    $dirtyNow = @(Invoke-Git $fx.Repo status --porcelain | Where-Object { $_ })
+    Check 'promoted: a rejected ledger push exits 1 and leaves HEAD, the tree and the ledger as before' ($r.Code -eq 1 -and $headNow -eq $headBefore -and $dirtyNow.Count -eq 0 -and -not (Get-DefaultLive) -and $r.Output -match 'undone') $r.Output
+    Check 'promoted: a rejected ledger push makes no gh calls' ((Get-GhCalls).Count -eq 0)
+    Remove-Item -LiteralPath $hook
+    $r = Invoke-Release @('promoted', '0.1.1', '-NoGitHub')
+    $remoteLedger = (Invoke-Git $fx.Remote show 'main:docs/steam/BUILDS.md') -join "`n"
+    Check 'promoted: the same promotion is recorded once the push works' ($r.Code -eq 0 -and (Get-DefaultLive) -and $remoteLedger -match '\| 0\.1\.1 \| 98765 \|(?:[^|]*\|){4} \d{4}-\d\d-\d\dT') ($r.Output + "`n" + $remoteLedger)
+
+    # --- A version bump that cannot be committed is undone ----------------------------------------
+    New-Fixture | Out-Null
+    $failHooks = Join-Path $fx.Root 'hooks-fail'
+    New-Item -ItemType Directory -Force -Path $failHooks | Out-Null
+    [IO.File]::WriteAllText((Join-Path $failHooks 'pre-commit'), "#!/bin/sh`necho 'pre-commit says no'`nexit 1`n")
+    Invoke-Git $fx.Repo config core.hooksPath $failHooks.Replace('\', '/') | Out-Null
+    $bumpLog = Join-Path $fx.Root 'steamcmd-args-bump.log'
+    $r = Invoke-Release @('dev', '-NoGitHub') @{ FAKE_STEAMCMD_LOG = $bumpLog }
+    $headNow = ((Invoke-Git $fx.Repo rev-parse HEAD) | Out-String).Trim()
+    $dirtyNow = @(Invoke-Git $fx.Repo status --porcelain | Where-Object { $_ })
+    Check 'a bump commit that fails stops before steamcmd and leaves the tree clean at the old version' ($r.Code -eq 1 -and $r.Output -match 'pre-commit says no' -and -not (Test-Path -LiteralPath $bumpLog) -and $headNow -eq $fx.Head -and $dirtyNow.Count -eq 0 -and (Get-Content (Join-Path $fx.Repo 'Game\Config\DefaultGame.ini') -Raw) -match 'ProjectVersion=0\.1\.0') ($r.Output + "`n" + ($dirtyNow -join "`n"))
+
+    # --- The gates run uv with --locked, as the hooks and CI do -----------------------------------
+    # Without it, a uv.lock that lags pyproject.toml is silently rewritten during the gates.
+    New-Fixture | Out-Null
+    $r = Invoke-Release @('dry-run')
+    $uvLines = @($r.Output -split "`r?`n" | Where-Object { $_ -match '^>> uv run' })
+    Check 'gates 7 and 8 run uv with --locked' ($r.Code -eq 0 -and $uvLines.Count -ge 2 -and @($uvLines | Where-Object { $_ -notmatch '^>> uv run --locked ' }).Count -eq 0) ($uvLines -join "`n")
+
+    # --- Paths with no test before: -Notes in the VDF, a GitHub failure, promoted twice ----------
+    $r = Invoke-Release @('dry-run', '-Notes', 'x" "SetLive" "default" } {')
+    $appText = (@(Get-Content (Join-Path $fx.Work 'app_build_run.vdf')) -notmatch '^\s*//') -join "`n"  # the template's comments name "default"
+    Check '-Notes cannot add a key to the app VDF: one SetLive, development' ($r.Code -eq 0 -and [regex]::Matches($appText, '"SetLive"').Count -eq 1 -and $appText -match '"SetLive" "development"' -and $appText -notmatch '"default"' -and $appText -match '"Desc" "[^"\r\n]*x SetLive default[^"\r\n]*"') $appText
+
+    $r = Invoke-Release @('dev') @{ GH_FAIL = '1' }
+    $remoteLedger = (Invoke-Git $fx.Remote show 'main:docs/steam/BUILDS.md') -join "`n"
+    Check 'a GitHub failure after the upload exits 1, keeps the pushed ledger row and says not to re-run' ($r.Code -eq 1 -and $r.Output -match 'do not re-run the upload' -and $remoteLedger -match '\| 0\.1\.1 \| 98765 \|') $r.Output
+
+    New-RecordedFixture
+    $ownerLog = Join-Path $fx.Root 'steamcmd-args-owner.log'
+    $r = Invoke-Release @('promoted', '0.1.1', '-NoGitHub') @{ FAKE_STEAMCMD_LOG = $ownerLog }
+    Check 'promoted outside Claude Code records without asking steamcmd (the owner path)' ($r.Code -eq 0 -and (Get-DefaultLive) -and -not (Test-Path -LiteralPath $ownerLog)) $r.Output
+    $liveBefore = Get-DefaultLive
+    $r = Invoke-Release @('promoted', '0.1.1', '-NoGitHub')
+    Check 'promoted a second time exits 1 and changes nothing' ($r.Code -eq 1 -and $r.Output -match 'already recorded' -and (Get-DefaultLive) -eq $liveBefore) $r.Output
 }
 finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue

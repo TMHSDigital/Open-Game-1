@@ -87,8 +87,9 @@ try {
     }
     $badFile = Join-Path $outDir 'cameras.bad.json'
     ConvertTo-Json -InputObject @($bad) -Depth 6 | Set-Content -LiteralPath $badFile -Encoding utf8
-    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'capture.ps1') -Cameras all -OutDir (Join-Path $outDir 'bad') -CamerasFile $badFile 2>&1 | Out-Null
-    Check 'a malformed retired date is refused' ($LASTEXITCODE -ne 0) "(exit $LASTEXITCODE)"
+    $badOut = & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'capture.ps1') -Cameras all -OutDir (Join-Path $outDir 'bad') -CamerasFile $badFile 2>&1 | Out-String
+    # The message too: any other failure (no engine, no CSCapture binary) also exits non-zero.
+    Check 'a malformed retired date is refused' ($LASTEXITCODE -ne 0 -and $badOut -match 'retired must be a date') "(exit $LASTEXITCODE) $badOut"
     Write-Host "Output kept in $outDir"
 }
 catch {
