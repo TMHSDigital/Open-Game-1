@@ -64,7 +64,7 @@ Gates 1 to 10 run in this order on the tree as it is (before the version bump), 
 | 11 to 21 | gate `code - 10` failed |
 | 30 | steamcmd error: non-zero exit, or any `ERROR!` line even when the exit code is 0 |
 | 31 | steamcmd printed no BuildID |
-| 40 | refused: a `-Branch` other than `development` (including `default`, `Default`, ` default`, `public`), or `promoted` with `CLAUDECODE` set |
+| 40 | refused: a `-Branch` other than `development` (including `default`, `Default`, ` default`, `public`), `promoted` inside Claude Code (`CLAUDECODE` set) for a build steamcmd does not show live on the default branch, or a test-only switch (`-SkipGitGates`, `-CheckCommand`, `-LedgerPath`, `-RepoDir`, `-NoGitHub`) outside `tools/steam/test-release.ps1` |
 
 On 30 and 31 nothing is recorded: no ledger row, no release, no deployment.
 

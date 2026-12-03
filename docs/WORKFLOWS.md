@@ -113,7 +113,7 @@ Skill: `release` (reference: `docs/steam/BUILD-WORKFLOW.md`). Script: `tools/ste
 2. `pwsh tools/steam/release.ps1 dry-run` runs gates 4 to 10 for real: UE 5.8.x, version not in the ledger, tests (`tools/ue/test.ps1`), the repo checks through `og check` (secrets scan of every tracked file plus the `-Notes` text, asset ledger, decisions), Steam env var names, fresh staging. It also packages a Shipping build (`tools/ue/package.ps1`) and renders the VDFs from `steam/templates/`. Gates 1 to 3 (on main, clean tree, HEAD pushed) only warn in a dry run.
 3. Fix whichever gate failed (exit code `10 + n` is gate n); the tree must be committed and pushed before a real run.
 4. Play-test the packaged build the dry run made: `pwsh tools/ue/playtest.ps1 -Target Packaged` (skill `playtest`), with the desktop unlocked, and look at `summary.md` and the sheets. A recording of the lock screen has valid numbers but nothing to look at; say so rather than call it reviewed.
-5. Claude runs `pwsh tools/steam/release.ps1 dev` (`upload-only` for a first build). Since decision 0014 development uploads are Claude's job; the owner can still run the same command. Setting `default` live and `promoted` stay with the owner.
+5. Claude runs `pwsh tools/steam/release.ps1 dev` (`upload-only` for a first build). Since decision 0014 development uploads are Claude's job; the owner can still run the same command. Setting `default` live stays with the owner (see Promote).
 6. On success the script commits a row to `docs/steam/BUILDS.md` (and, for `dev`, updates the README's "Build X.Y.Z is live on the private development branch" in the same commit), creates a `v<ver>` prerelease and a `steam-development` deployment with `gh`, and pushes. If steamcmd printed an error or no BuildID, nothing is recorded.
 
 ## Promote
@@ -123,7 +123,7 @@ Skill: `release`. Script: `tools/steam/release.ps1 promote`. Tools: `gh`, owner 
 1. `pwsh tools/steam/release.ps1 promote <ver>` writes `_release/<ver>/` (gitignored): `post.bbcode`, `patch-notes.md`, `github-release.md`, `checklist.md`.
 2. Claude fills the `[narrative]` marker in `post.bbcode` and `github-release.md` from the devlogs listed in `patch-notes.md`: player-facing, no IDs, no internal paths.
 3. The owner reads the drafts and `checklist.md`, sets the build live on `default` in Steamworks and publishes the post. No script sets `default` live.
-4. The owner runs `pwsh tools/steam/release.ps1 promoted <ver>`: it records `default_live_utc`, makes the GitHub Release the Latest full release, and records a `steam-default` deployment.
+4. Once the owner says the build is live, Claude runs `pwsh tools/steam/release.ps1 promoted <ver>` (decision 0024; the owner can run it too). Inside Claude Code it first asks steamcmd which build is live on the default branch and refuses (exit 40, nothing recorded) unless it is this one. It refuses while a `[narrative]` marker is unfilled, scans the drafts for secrets, then records `default_live_utc`, makes the GitHub Release the Latest full release, and records a `steam-default` deployment.
 
 ## Cut a milestone
 
