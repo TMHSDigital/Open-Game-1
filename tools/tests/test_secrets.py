@@ -431,6 +431,9 @@ FAKE_ID = "1234" + "567"
     "DepotID " + FAKE_ID,
     "Logging in user 'some" + "builder' [U:1:" + "12345678] to Steam Public...OK",  # og-secrets: allow
     "steamcmd +login some" + "builder +run_app_build x.vdf",  # og-secrets: allow
+    # The same account as [U:1:n], in the 64-bit form profile links and logs use.
+    "https://steamcommunity.com/profiles/7656119" + "8012345678",
+    "steamid 7656119" + "8012345678 logged on",
     "github_pat_" + "A1b2" * 8,
     "-----BEGIN OPENSSH " + "PRIVATE KEY-----",
     "-----BEGIN PGP " + "PRIVATE KEY BLOCK-----",

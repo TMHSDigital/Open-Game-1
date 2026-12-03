@@ -68,6 +68,9 @@ RULES = [
      re.compile(r"\bdepot\s+(?P<s>\d{4,})\b", re.I)),
     ("steam-id",
      re.compile(r"\[U:1:(?P<s>\d+)\]")),
+    # The same account as a 64-bit SteamID (17 digits, all individual accounts start 7656119).
+    ("steam-id",
+     re.compile(r"(?<!\d)(?P<s>7656119\d{10})(?!\d)")),
     ("steam-build-account",
      re.compile(r"STEAM_BUILD_ACCOUNT[\"']?\s*[=:][ \t]*[\"']?(?P<s>[A-Za-z0-9_.@-]+)")),
     ("steam-build-account",
