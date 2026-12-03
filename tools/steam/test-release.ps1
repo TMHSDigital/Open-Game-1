@@ -665,6 +665,21 @@ try {
     $remoteBefore = Get-RemoteMain
     $r = Invoke-Release @('promoted', '0.1.1', '-NoGitHub')
     Check 'promoted on another branch exits 11, records nothing and pushes nothing to main' ($r.Code -eq 11 -and -not (Get-DefaultLive) -and (Get-RemoteMain) -eq $remoteBefore) $r.Output
+
+    # --- promoted: a ledger commit that cannot be pushed is undone --------------------------------
+    New-RecordedFixture
+    $hook = Join-Path $fx.Remote 'hooks\pre-receive'
+    [IO.File]::WriteAllText($hook, "#!/bin/sh`nwhile read old new ref; do`n  if git log -1 --format=%s `"`$new`" | grep -q '^docs: record Steam build'; then echo 'ledger push rejected'; exit 1; fi`ndone`nexit 0`n")
+    $headBefore = ((Invoke-Git $fx.Repo rev-parse HEAD) | Out-String).Trim()
+    $r = Invoke-Release @('promoted', '0.1.1')
+    $headNow = ((Invoke-Git $fx.Repo rev-parse HEAD) | Out-String).Trim()
+    $dirtyNow = @(Invoke-Git $fx.Repo status --porcelain | Where-Object { $_ })
+    Check 'promoted: a rejected ledger push exits 1 and leaves HEAD, the tree and the ledger as before' ($r.Code -eq 1 -and $headNow -eq $headBefore -and $dirtyNow.Count -eq 0 -and -not (Get-DefaultLive) -and $r.Output -match 'undone') $r.Output
+    Check 'promoted: a rejected ledger push makes no gh calls' ((Get-GhCalls).Count -eq 0)
+    Remove-Item -LiteralPath $hook
+    $r = Invoke-Release @('promoted', '0.1.1', '-NoGitHub')
+    $remoteLedger = (Invoke-Git $fx.Remote show 'main:docs/steam/BUILDS.md') -join "`n"
+    Check 'promoted: the same promotion is recorded once the push works' ($r.Code -eq 0 -and (Get-DefaultLive) -and $remoteLedger -match '\| 0\.1\.1 \| 98765 \|(?:[^|]*\|){4} \d{4}-\d\d-\d\dT') ($r.Output + "`n" + $remoteLedger)
 }
 finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue

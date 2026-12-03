@@ -862,13 +862,31 @@ function Invoke-Promoted {
         }
     }
 
+    $headBefore = if ($SkipGitGates) { $null } else { ((Invoke-Git rev-parse HEAD) | Out-String).Trim() }
     $now = Get-UtcNow
     foreach ($r in $ledger.Rows) { if ($r -ne $row -and $r.default_live_utc -and -not $r.default_replaced_utc) { $r.default_replaced_utc = $now } }
     $row.default_live_utc = $now
     $row.default_replaced_utc = ''
     Write-Ledger $ledger
     Write-Host "Recorded $Version (BuildID $($row.build_id)) live on default at $now."
-    Save-LedgerCommit "docs: record Steam build $Version live on default"
+    try { Save-LedgerCommit "docs: record Steam build $Version live on default" }
+    catch {
+        # Nothing changed on Steam, so a record that could not be published is taken back. Left in
+        # place, the local ledger would say "live on default", the next 'promoted' would refuse it
+        # as already recorded, and the GitHub release would never be updated.
+        $why = $_.Exception.Message.Trim()
+        $ledgerRel = [IO.Path]::GetRelativePath($RepoDir, $LedgerPath)
+        $undone = $false
+        try {
+            if (((Invoke-Git rev-parse HEAD) | Out-String).Trim() -ne $headBefore) { Invoke-Git reset -q --soft $headBefore | Out-Null }
+            Invoke-Git reset -q HEAD '--' $ledgerRel | Out-Null
+            Invoke-Git checkout -q '--' $ledgerRel | Out-Null
+            $undone = $true
+        }
+        catch { Write-Warning "The ledger change could not be undone: $($_.Exception.Message.Trim())" }
+        if ($undone) { Stop-Release 1 "$Version was not recorded as live on default: the ledger commit or its push failed, and the ledger change was undone. Fix the cause and run it again. ($why)" }
+        Stop-Release 1 "The ledger row for $Version is written to $LedgerPath, but its commit or push failed: commit and push it by hand. ($why)"
+    }
 
     if ($NoGitHub) { Write-Host 'GitHub release edit and deployment skipped (-NoGitHub).'; return }
     try {
