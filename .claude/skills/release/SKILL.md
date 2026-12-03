@@ -11,7 +11,7 @@ Full reference: `docs/steam/BUILD-WORKFLOW.md`. History: `docs/steam/BUILDS.md`.
 ## Rules
 
 - Claude runs `dry-run`, `status`, `promote <ver>` and the test script `tools/steam/test-release.ps1`, the development-branch uploads in the next rule, and `promoted <ver>` once the owner has set that build live on default.
-- Claude runs `dev`, `upload-only` and `preview` itself, always through `tools/steam/release.ps1` and never by calling steamcmd directly or skipping a gate (decision 0024). Claude never sets `default` live. Inside Claude Code, `promoted` first checks with steamcmd that the build is live on the default branch and refuses with exit 40 otherwise, recording nothing. If steamcmd asks for a password or a Steam Guard code, stop and ask the owner to log in to steamcmd; never handle the credentials.
+- Claude runs `dev`, `upload-only` and `preview` itself, always through `tools/steam/release.ps1` and never by calling steamcmd directly or skipping a gate (decision 0014). Claude never sets `default` live. Inside Claude Code, `promoted` (decision 0024) first checks with steamcmd that the build is live on the default branch and refuses with exit 40 otherwise, recording nothing. If steamcmd asks for a password or a Steam Guard code, stop and ask the owner to log in to steamcmd; never handle the credentials.
 - Never pass the script's test-only switches (`-SkipGitGates`, `-CheckCommand`, `-LedgerPath`, `-RepoDir`, `-NoGitHub`). They exist for `tools/steam/test-release.ps1`; the script refuses them anywhere else (exit 40).
 - Never set the `default` branch live, and never suggest a command that does.
 - Never read `.env`, never print or write App IDs, Depot IDs or the build account name. The script prints only variable names.
@@ -21,7 +21,7 @@ Full reference: `docs/steam/BUILD-WORKFLOW.md`. History: `docs/steam/BUILDS.md`.
 
 1. Run `pwsh tools/steam/release.ps1 status` and report open setup items. If checklist step 7 is still open (no build yet), the first upload is `upload-only`, not `dev`.
 2. Run `pwsh tools/steam/release.ps1 dry-run`. It runs gates 4 to 10 for real, warns on gates 1 to 3 (branch, clean tree, pushed), packages a Shipping build, starts the staged game once to check it (gate 11, a small window that closes itself) and renders the VDFs. It does not bump the version.
-3. On a gate failure, read the exit code (`10 + n` is gate n) and fix that gate: commit or push, rebuild and retest, read the start check's result in `_scratch/steam/start-check.txt` and the game's log for gate 11, clean the secret or asset finding (gate 7 scans every tracked file with `og secrets --tracked` and the `-Notes` text), or tell the owner which env var names are missing.
+3. On a gate failure, read the exit code (`10 + n` is gate n) and fix that gate: commit or push, rebuild and retest, read the start check's result in `_scratch/steam/start-check.txt` and the game's log for gate 11, clean the secret or asset finding (gate 7 scans every tracked file and the `-Notes` text with `og check --only secrets --tracked`; gate 8 is `og check --only assets --only decisions`), or tell the owner which env var names are missing.
 4. When the dry run passes and the tree is committed and pushed, run it yourself; do not hand the command to the owner (the owner may still run it in their own terminal if they choose):
 
    ```powershell
@@ -51,4 +51,4 @@ Full reference: `docs/steam/BUILD-WORKFLOW.md`. History: `docs/steam/BUILDS.md`.
 
 ## Check what is on Steam
 
-`pwsh tools/steam/release.ps1 status` shows the last ledger rows, the open setup items, and (outside Claude Code only) a ledger-versus-Steam comparison with `MISMATCH` lines. Inside Claude Code the Steam query is skipped; ask the owner to run it in their terminal for the drift check.
+`pwsh tools/steam/release.ps1 status` shows the last ledger rows, a ledger-versus-Steam comparison with `MISMATCH` lines, and the open setup items. It asks steamcmd with the cached login and never waits at a password prompt, inside Claude Code as well. When steamcmd is missing, not logged in or prints no branches block, it prints `Steam state: unknown` with the reason instead of a comparison: ask the owner to log in to steamcmd. The password-protected `development` branch reads `?` (Steam does not show its build), which is not a mismatch; the default branch is always compared.
