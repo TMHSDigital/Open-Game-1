@@ -13,7 +13,8 @@
 # -Branch exists only to be refused: anything but 'development' exits 40.
 # Test overrides: -BuildDir -LedgerPath -SteamCmd -SkipGitGates -NoGitHub -RepoDir -WorkDir -CheckCommand.
 # -SkipGitGates, -CheckCommand, -LedgerPath, -RepoDir and -NoGitHub are refused (exit 40) outside the
-# test harness: a real release runs every gate.
+# test harness: a real release runs every gate. So is a steamcmd that is a .ps1 script (the fake),
+# whether it comes from -SteamCmd, STEAMCMD_PATH or .env.
 #
 # Gate 11 runs after packaging: it starts the staged Shipping build once (-CSSmokeTest) and needs a
 # desktop session (it opens a small window).
@@ -895,6 +896,13 @@ try {
         if ($env:RELEASE_TEST_MODE -ne '1' -or ($Mode -in 'dev', 'upload-only', 'preview' -and -not $fake)) {
             Stop-Release 40 "Refusing test-only switch(es) -$($testOnly -join ', -') outside tools/steam/test-release.ps1. A real release runs every gate."
         }
+    }
+    # A script as steamcmd is the test's fake (Get-SteamCmdLaunch runs it through pwsh). Outside the
+    # test harness it is refused wherever it came from (-SteamCmd, STEAMCMD_PATH, .env): it must not
+    # answer for Steam when 'promoted' asks what is live on default (decision 0024), nor stand in
+    # for an upload that then gets a ledger row and a GitHub release.
+    if ($env:RELEASE_TEST_MODE -ne '1' -and $SteamCmd -like '*.ps1') {
+        Stop-Release 40 'Refusing a PowerShell script as steamcmd outside tools/steam/test-release.ps1. Point STEAMCMD_PATH at steamcmd.exe.'
     }
 
     $branchProblem = Test-ReleaseBranch $Branch

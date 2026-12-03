@@ -622,6 +622,38 @@ try {
     Check 'status: no branches block is "Steam state: unknown", not MISMATCH' ($r.Code -eq 0 -and $r.Output -match 'Steam state: unknown' -and $r.Output -notmatch 'MISMATCH') $r.Output
     $r = Invoke-Release @('status') @{ STEAM_BUILD_ACCOUNT = $null }
     Check 'status without Steam access still shows the ledger and checklist' ($r.Code -eq 0 -and $r.Output -match 'Add the depot' -and $r.Output -match '0\.1\.1') $r.Output
+
+    # A fixture whose ledger, committed and pushed, holds build 0.1.1 (BuildID 98765), live on
+    # development and not yet on default.
+    function New-RecordedFixture {
+        New-Fixture | Out-Null
+        $row = "| 0.1.1 | 98765 | $($fx.Head) | 2026-11-03T10:00:00Z | 2026-11-03T10:00:00Z | | | | |"
+        Set-Content -LiteralPath $fx.Ledger -Value ($ledgerHeader + "`r`n" + $row)
+        Invoke-Git $fx.Repo commit -q -am 'docs: ledger' | Out-Null
+        Invoke-Git $fx.Repo push -q origin HEAD:main | Out-Null
+    }
+    function Get-RemoteMain { ((Invoke-Git $fx.Remote rev-parse main) | Out-String).Trim() }
+    function Get-DefaultLive { $rows = Get-LedgerRows $fx.Ledger; [string](@($rows | Where-Object version -eq '0.1.1')[0].default_live_utc) }
+
+    # --- A script standing in for steamcmd is refused outside the test harness -------------------
+    # Inside Claude Code, promoted records only what steamcmd shows live on default (decision 0024),
+    # so the fake must not be able to answer for Steam there. release.ps1 runs from a copy inside the
+    # fixture repo, so no test-only switch is involved.
+    New-RecordedFixture
+    New-Item -ItemType Directory -Force -Path (Join-Path $fx.Repo 'tools\steam'), (Join-Path $fx.Repo 'tools\ue') | Out-Null
+    Copy-Item -LiteralPath $release, $fakeSteamcmd -Destination (Join-Path $fx.Repo 'tools\steam')
+    Copy-Item -LiteralPath (Join-Path $realRoot 'tools\ue\env.ps1') -Destination (Join-Path $fx.Repo 'tools\ue')
+    Invoke-Git $fx.Repo add -A | Out-Null
+    Invoke-Git $fx.Repo commit -q -m 'chore: tools' | Out-Null
+    Invoke-Git $fx.Repo push -q origin HEAD:main | Out-Null
+    $fxRelease = Join-Path $fx.Repo 'tools\steam\release.ps1'
+    $fxFake = Join-Path $fx.Repo 'tools\steam\fake-steamcmd.ps1'
+    $remoteBefore = Get-RemoteMain
+    $outside = @{ CLAUDECODE = '1'; RELEASE_TEST_MODE = $null; FAKE_STEAMCMD_BRANCHES = 'public=98765' }
+    $r = Invoke-Release @('promoted', '0.1.1', '-SteamCmd', $fxFake) $outside -NoDefaults -Script $fxRelease
+    Check 'outside the test harness, -SteamCmd <script> is refused (40) and promoted records nothing' ($r.Code -eq 40 -and -not (Get-DefaultLive) -and (Get-RemoteMain) -eq $remoteBefore -and (Get-GhCalls).Count -eq 0) $r.Output
+    $r = Invoke-Release @('promoted', '0.1.1') ($outside + @{ STEAMCMD_PATH = $fxFake }) -NoDefaults -Script $fxRelease
+    Check 'outside the test harness, STEAMCMD_PATH=<script> is refused (40) and promoted records nothing' ($r.Code -eq 40 -and -not (Get-DefaultLive) -and (Get-RemoteMain) -eq $remoteBefore -and (Get-GhCalls).Count -eq 0) $r.Output
 }
 finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
