@@ -86,8 +86,9 @@ class _Site:
             self.base = f"https://{owner.lower()}.github.io/{name}/"
         self.slug = slug
 
-    def fix_links(self, body: str, src_dir: str) -> str:
-        """Rewrite relative links to .md files in a rendered page one level below the site root.
+    def fix_links(self, body: str, src_dir: str, root: str = "../") -> str:
+        """Rewrite relative links to .md files in a rendered page. root is the way from the page
+        to the site root: "../" for a page one level below it, "" for the home page.
 
         The docs link to each other by repo-relative markdown path, which works on GitHub but
         not here: only .html pages are published. A link to a decision or milestone that has a
@@ -102,7 +103,7 @@ class _Site:
             for folder, pattern in (("decisions", r"\d{4}-[^/]+"), ("milestones", r"m\d+-[^/]+")):
                 hit = re.fullmatch(rf"docs/{folder}/({pattern})\.md", target)
                 if hit and (self.docs / folder / f"{hit.group(1)}.md").is_file():
-                    new = f"../{folder}/{hit.group(1)}.html{sep}{frag}"
+                    new = f"{root}{folder}/{hit.group(1)}.html{sep}{frag}"
             if new is None:
                 slug = gh.repo_slug(self.repo)
                 new = f"https://github.com/{slug}/blob/main/{target}{sep}{frag}" if slug else "#"
@@ -431,7 +432,7 @@ class _Site:
         readme_path = self.repo / "README.md"
         readme = readme_path.read_text("utf-8") if readme_path.is_file() else ""
         in_build = readme_section(readme, "In the build")
-        in_build_html = (self.fix_links(_render_md(in_build), "") if in_build
+        in_build_html = (self.fix_links(_render_md(in_build), "", root="") if in_build
                          else '<p class="empty">Nothing described yet.</p>')
 
         # Status: the newest decision, build and session, and the questions open.

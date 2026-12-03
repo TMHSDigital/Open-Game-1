@@ -327,6 +327,16 @@ def test_home_page_reads_status_and_the_build_from_the_repo(repo, tmp_path):
     assert (out / "404.html").is_file()
 
 
+def test_home_page_links_a_decision_named_in_the_readme(repo, tmp_path):
+    # The home page is at the site root, one level above the pages fix_links was written for.
+    (repo / "README.md").write_text(
+        "# Game\n\n## In the build\n\nFiles, by [decision 0001](docs/decisions/0001-use-files.md).\n",
+        "utf-8")
+    out = tmp_path / "_site"
+    site.build(repo, out)
+    assert 'href="decisions/0001-use-files.html"' in (out / "index.html").read_text("utf-8")
+
+
 def test_readme_section_stops_at_the_next_heading():
     text = "# T\n\n## In the build\n\nA\n\n### Sub\n\nB\n\n## Other\n\nC\n"
     assert site.readme_section(text, "In the build") == "A\n\n### Sub\n\nB"
