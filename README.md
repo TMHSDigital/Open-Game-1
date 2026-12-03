@@ -45,7 +45,7 @@ It is an early prototype, made by one developer, and every design decision, work
 | **Engine** | Unreal Engine 5.8, C++ project in [`Game/`](Game/): a start plane, a movement gym and a capture stage |
 | **Latest block** | [Decision 0027](docs/decisions/0027-bruising-per-body-part-kept-until-reset-visual-only-for-now.md): bruising per body part, kept until reset, visual only for now |
 | **Steam** | Build 0.1.25 is live on the private development branch; build 0.1.23 is live on the default branch (promoted 2026-11-28); the game is not publicly available yet ([setup checklist](docs/steam/SETUP-CHECKLIST.md), [build history](https://tmhsdigital.github.io/Open-Game-1/builds.html)) |
-| **Latest devlog** | [Buffered strikes, hold or toggle for block and sprint, a hit pause setting](docs/devlog/2026-11-29-04-fix-the-open-audit-issues-90-to-95-98.md) |
+| **Latest devlog** | [An audit of the tooling, the release script, the game and the docs, with the fixes](docs/devlog/2026-12-02-01-audit-the-repo-for-real-reproducible-pro.md) |
 
 ## In the build
 
