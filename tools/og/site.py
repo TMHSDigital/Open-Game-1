@@ -96,9 +96,16 @@ class _Site:
         def sub(m: re.Match) -> str:
             href = html.unescape(m.group(1))
             path, sep, frag = href.partition("#")
-            if _NOT_RELATIVE.match(href) or not path.endswith(".md"):
+            if _NOT_RELATIVE.match(href) or not path:
                 return m.group(0)
             target = posixpath.normpath(posixpath.join(src_dir, path))
+            if not path.endswith(".md"):
+                # A file in the repository that the site does not publish (a script, a config)
+                # goes to GitHub like any other document. Published media and links that
+                # resolve nowhere are left alone: the build's link check judges those.
+                if (target.startswith(("../", "docs/devlog/media/")) or target == ".."
+                        or not (self.repo / target).exists()):
+                    return m.group(0)
             new = None
             for folder, pattern in (("decisions", r"\d{4}-[^/]+"), ("milestones", r"m\d+-[^/]+")):
                 hit = re.fullmatch(rf"docs/{folder}/({pattern})\.md", target)

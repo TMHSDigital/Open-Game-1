@@ -199,6 +199,23 @@ def test_decision_links_to_other_docs_are_rewritten(repo, tmp_path):
     assert site.broken_links(out) == []
 
 
+def test_link_to_a_repository_file_that_is_not_a_page_goes_to_github(repo, tmp_path):
+    # A decision may link the script it is about. The file exists in the repository, so the link
+    # is valid there; the site does not publish it, and the build must not call the link broken.
+    (repo / ".git").mkdir()
+    (repo / ".git" / "config").write_text(
+        '[remote "origin"]\n\turl = https://github.com/someone/project.git\n', "utf-8")
+    (repo / "tools").mkdir()
+    (repo / "tools" / "run.ps1").write_text("exit 0\n", "utf-8")
+    (repo / "docs" / "decisions" / "0002-script.md").write_text(
+        "# 0002: Script\n\nStatus: Accepted\nDate: 2026-11-02\n\n"
+        "See [the script](../../tools/run.ps1#L1).\n", "utf-8")
+    out = tmp_path / "_site"
+    site.build(repo, out)
+    page = (out / "decisions" / "0002-script.html").read_text("utf-8")
+    assert 'href="https://github.com/someone/project/blob/main/tools/run.ps1#L1"' in page
+
+
 def test_build_fails_on_a_broken_relative_link(repo, tmp_path):
     (repo / "docs" / "decisions" / "0003-bad.md").write_text(
         "# 0003: Bad\n\nStatus: Accepted\nDate: 2026-11-03\n\n[gone](missing-page.html)\n", "utf-8")
