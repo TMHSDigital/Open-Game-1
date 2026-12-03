@@ -405,8 +405,10 @@ function New-Deployment([string]$Environment, [string]$Ref, [string]$Description
     Write-Host "Recorded a $Environment deployment for $Ref."
 }
 
-# Gates 7 and 8 run `og check`, the one list of repo checks that the hook and CI also use.
-function Get-OgSecretsCommand { @('uv', 'run', '--project', $ToolsDir, 'python', '-m', 'og', 'check', '--only', 'secrets') }
+# Gates 7 and 8 run `og check`, the one list of repo checks that the hook and CI also use. Like
+# them, the gates run uv with --locked: a uv.lock that lags pyproject.toml stops the gate instead
+# of being rewritten (which would also dirty the tree after gate 2 passed).
+function Get-OgSecretsCommand { @('uv', 'run', '--locked', '--project', $ToolsDir, 'python', '-m', 'og', 'check', '--only', 'secrets') }
 
 # The README's status names the build live on the development branch ("Build X.Y.Z is live on the
 # private development branch"); the docs check fails when it lags the ledger. Kept in step here, in
@@ -488,7 +490,7 @@ function Invoke-UploadGates($m, $ledger, [string]$iniPath) {
         $code = Invoke-Check 'tests' @('pwsh', '-NoProfile', '-File', (Join-Path $PSScriptRoot '..\ue\test.ps1'))
         if ($code -ne 0) { return "Unreal automation tests failed (exit $code)." }
         if ($CheckCommand) { return }
-        $code = Invoke-Check 'tests' @('uv', 'run', '--project', $ToolsDir, 'python', '-m', 'pytest', (Join-Path $ToolsDir 'tests'), '-q')
+        $code = Invoke-Check 'tests' @('uv', 'run', '--locked', '--project', $ToolsDir, 'python', '-m', 'pytest', (Join-Path $ToolsDir 'tests'), '-q')
         if ($code -ne 0) { "repo checks (pytest) failed (exit $code)." }
     }
     Invoke-Gate 7 'secret scan clean' {
@@ -505,7 +507,7 @@ function Invoke-UploadGates($m, $ledger, [string]$iniPath) {
         if ($code -ne 0) { "og check: the secrets scan reported findings in tracked files or -Notes (exit $code)." }
     }
     Invoke-Gate 8 'asset and decision checks clean' {
-        $code = Invoke-Check 'assets' @('uv', 'run', '--project', $ToolsDir, 'python', '-m', 'og', 'check', '--only', 'assets', '--only', 'decisions')
+        $code = Invoke-Check 'assets' @('uv', 'run', '--locked', '--project', $ToolsDir, 'python', '-m', 'og', 'check', '--only', 'assets', '--only', 'decisions')
         if ($code -ne 0) { "og check failed for the asset ledger or the decisions (exit $code)." }
     }
     Invoke-Gate 9 'Steam env vars' {

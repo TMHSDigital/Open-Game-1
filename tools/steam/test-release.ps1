@@ -692,6 +692,13 @@ try {
     $headNow = ((Invoke-Git $fx.Repo rev-parse HEAD) | Out-String).Trim()
     $dirtyNow = @(Invoke-Git $fx.Repo status --porcelain | Where-Object { $_ })
     Check 'a bump commit that fails stops before steamcmd and leaves the tree clean at the old version' ($r.Code -eq 1 -and $r.Output -match 'pre-commit says no' -and -not (Test-Path -LiteralPath $bumpLog) -and $headNow -eq $fx.Head -and $dirtyNow.Count -eq 0 -and (Get-Content (Join-Path $fx.Repo 'Game\Config\DefaultGame.ini') -Raw) -match 'ProjectVersion=0\.1\.0') ($r.Output + "`n" + ($dirtyNow -join "`n"))
+
+    # --- The gates run uv with --locked, as the hooks and CI do -----------------------------------
+    # Without it, a uv.lock that lags pyproject.toml is silently rewritten during the gates.
+    New-Fixture | Out-Null
+    $r = Invoke-Release @('dry-run')
+    $uvLines = @($r.Output -split "`r?`n" | Where-Object { $_ -match '^>> uv run' })
+    Check 'gates 7 and 8 run uv with --locked' ($r.Code -eq 0 -and $uvLines.Count -ge 2 -and @($uvLines | Where-Object { $_ -notmatch '^>> uv run --locked ' }).Count -eq 0) ($uvLines -join "`n")
 }
 finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
