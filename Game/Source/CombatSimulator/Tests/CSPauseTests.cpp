@@ -122,6 +122,24 @@ bool FCSPauseParseNumberTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// A row stepped finer than a hundredth (BlockStaminaCost, 0.005): the box has to show the step, or
+// two neighbouring values read the same and a typed one is taken for no change.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSPauseFineStepTest, "CombatSimulator.CS.Pause.NumberBoxShowsFineSteps", CSPauseTests::TestFlags)
+bool FCSPauseFineStepTest::RunTest(const FString& Parameters)
+{
+	TestEqual(TEXT("Thousandth steps show three"), SCSValueRow::FormatNumber(0.065f, 0.005f), FString(TEXT("0.065")));
+	TestNotEqual(TEXT("One step apart reads differently"), SCSValueRow::FormatNumber(0.065f, 0.005f), SCSValueRow::FormatNumber(0.06f, 0.005f));
+	TestEqual(TEXT("Hundredth steps still show two"), SCSValueRow::FormatNumber(0.35f, 0.01f), FString(TEXT("0.35")));
+	TestEqual(TEXT("Twentieth steps still show two"), SCSValueRow::FormatNumber(0.45f, 0.05f), FString(TEXT("0.45")));
+	// Every row of the tuning table: one step up from its lowest value must not read as the lowest.
+	for (const FCSTuningRow& Row : CSTuning::Rows())
+	{
+		TestNotEqual(FString::Printf(TEXT("%s: one step reads differently"), *Row.Path),
+			SCSValueRow::FormatNumber(Row.Min + Row.Step, Row.Step), SCSValueRow::FormatNumber(Row.Min, Row.Step));
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSPauseHeldCloseKeyDoesNotReopenTest, "CombatSimulator.CS.Pause.HeldCloseKeyDoesNotReopen", CSPauseTests::TestFlags)
 bool FCSPauseHeldCloseKeyDoesNotReopenTest::RunTest(const FString& Parameters)
 {

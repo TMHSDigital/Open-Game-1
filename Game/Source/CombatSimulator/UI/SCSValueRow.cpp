@@ -35,7 +35,12 @@ FString SCSValueRow::FormatNumber(float InValue, float InStep)
 	{
 		return FString::Printf(TEXT("%.0f"), InValue);
 	}
-	return InStep >= 0.1f ? FString::Printf(TEXT("%.1f"), InValue) : FString::Printf(TEXT("%.2f"), InValue);
+	if (InStep >= 0.1f)
+	{
+		return FString::Printf(TEXT("%.1f"), InValue);
+	}
+	// Finer than a hundredth (a 0.005 step): three decimals, or two neighbouring values read the same.
+	return InStep >= 0.0099f ? FString::Printf(TEXT("%.2f"), InValue) : FString::Printf(TEXT("%.3f"), InValue);
 }
 
 void SCSValueRow::Construct(const FArguments& InArgs)
