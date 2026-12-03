@@ -293,7 +293,10 @@ def _changed_paths(repo: Path, start_sha: str) -> list[str]:
     """Files changed since the session started, committed or not."""
     rng = [] if start_sha == EMPTY_TREE else [start_sha]
     committed = _git(repo, "diff", "--name-only", *rng, "HEAD", check=False).splitlines() if rng else []
-    pending = _git(repo, "status", "--porcelain", check=False).splitlines()
+    # Not through _git: it strips the output, and the first status line of an unstaged change
+    # starts with a space (" M path") that the column offset below depends on.
+    pending = subprocess.run(["git", "-C", str(repo), "status", "--porcelain"], capture_output=True,
+                             text=True, encoding="utf-8").stdout.splitlines()
     return sorted({p.strip() for p in committed} | {line[3:].strip().strip('"') for line in pending if len(line) > 3})
 
 
