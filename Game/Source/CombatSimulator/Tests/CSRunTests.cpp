@@ -21,6 +21,7 @@
 #include "CSHitBall.h"
 #include "CSPhysicsBodyComponent.h"
 #include "CSPlayTestRig.h"
+#include "CSStaminaComponent.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
 
@@ -680,6 +681,95 @@ bool FCSRunOtherMapTest::RunTest(const FString& Parameters)
 		}
 		TestEqual(TEXT("The gym's own launcher is still there"), CountTagged(World, TEXT("Launcher")), 1);
 		return true;
+	}));
+	EndPlay();
+	RestoreStoreFile();
+	return true;
+}
+
+// The run's stamina settings are the player's too. A run start replaces the player's character (the
+// reset respawns it at the start of the next frame), so the settings have to reach the new one.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSRunPlayerStaminaTest, "CombatSimulator.CS.Run.PlayerRunsOnTheRunsStamina", CSRunTests::TestFlags)
+bool FCSRunPlayerStaminaTest::RunTest(const FString& Parameters)
+{
+	using namespace CSRunTests;
+	UCSRunStore::bUseFile = false;
+	StartPlay(this, PlaneMap, 1.0f);
+	TSharedRef<FPlayRun> Run = MakeShared<FPlayRun>();
+	Run->StageStart = FPlatformTime::Seconds();
+
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Run]()
+	{
+		UWorld* World = PlayWorld();
+		ACSGameMode* Mode = World ? Cast<ACSGameMode>(World->GetAuthGameMode()) : nullptr;
+		UCSRunDirector* Director = Mode ? Mode->GetRunDirector() : nullptr;
+		ACSCharacter* Player = PlayerCharacter(World);
+		if (!Director)
+		{
+			AddError(TEXT("No run director"));
+			return true;
+		}
+		if (Run->Waited() > 30.0)
+		{
+			AddError(FString::Printf(TEXT("Stage %d did not finish in 30 s (reset pending %d, player %s)"), Run->Stage, int32(Mode->IsResetPending()), *GetNameSafe(Player)));
+			return true;
+		}
+		const UCSStaminaComponent* Stamina = Player ? Player->GetStamina() : nullptr;
+		FString Reason;
+		switch (Run->Stage)
+		{
+		case 0:
+			if (!Stamina)
+			{
+				return false;
+			}
+			TestTrue(TEXT("Free play: stamina is on"), Stamina->IsEnabled());
+			Run->Setup.SetValue(Dummies, 1.f);
+			Run->Setup.SetValue(TimeLimit, 0.f);
+			Run->Setup.SetValue(TEXT("Stamina"), 0.f);
+			Run->OldPawn = Player;
+			TestTrue(TEXT("A run without stamina starts"), Director->StartRun(Run->Setup, Reason));
+			Run->Next();
+			return false;
+		case 1:
+		{
+			if (!IsSettled(Mode, Player, *Run) || !Stamina)
+			{
+				return false;
+			}
+			const TArray<ACSTargetDummy*> Now = LiveDummies(World);
+			if (TestEqual(TEXT("The run has its dummy"), Now.Num(), 1))
+			{
+				TestFalse(TEXT("Stamina off: the run's dummy has none"), Now[0]->GetStamina()->IsEnabled());
+			}
+			TestFalse(TEXT("Stamina off: the player's new character has none either"), Stamina->IsEnabled());
+			Run->Setup.SetValue(TEXT("Stamina"), 1.f);
+			Run->Setup.SetValue(TEXT("StaminaRecovery"), 2.f);
+			Run->OldPawn = Player;
+			TestTrue(TEXT("A run with fast recovery starts"), Director->StartRun(Run->Setup, Reason));
+			Run->Next();
+			return false;
+		}
+		case 2:
+			if (!IsSettled(Mode, Player, *Run) || !Stamina)
+			{
+				return false;
+			}
+			TestTrue(TEXT("Stamina on again for the player"), Stamina->IsEnabled());
+			TestEqual(TEXT("The player recovers at the run's rate"), Stamina->GetRegenScale(), 2.f, 1.e-4f);
+			Run->OldPawn = Player;
+			Director->LeaveRun();
+			Run->Next();
+			return false;
+		default:
+			if (!IsSettled(Mode, Player, *Run) || !Stamina)
+			{
+				return false;
+			}
+			TestTrue(TEXT("Free play again: stamina is on"), Stamina->IsEnabled());
+			TestEqual(TEXT("And recovers at the usual rate"), Stamina->GetRegenScale(), 1.f, 1.e-4f);
+			return true;
+		}
 	}));
 	EndPlay();
 	RestoreStoreFile();

@@ -538,8 +538,21 @@ void ACSCharacter::OnBlockCompleted()
 
 void ACSCharacter::SetToggleInputs(bool bBlock, bool bSprint)
 {
+	// Back from toggle to hold: what a press switched on has no key holding it, so nothing would ever
+	// let go of it. It ends with the setting.
+	const bool bDropBlock = bToggleBlock && !bBlock;
+	const bool bDropSprint = bToggleSprint && !bSprint && bSprintHeld;
 	bToggleBlock = bBlock;
 	bToggleSprint = bSprint;
+	if (bDropBlock && Guard)
+	{
+		Guard->SetBlockHeld(false);
+	}
+	if (bDropSprint)
+	{
+		bSprintHeld = false;
+		UpdateGaitFromInput();
+	}
 }
 
 void ACSCharacter::SetBlockInput(bool bPressed)

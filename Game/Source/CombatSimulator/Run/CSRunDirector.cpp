@@ -398,6 +398,11 @@ void UCSRunDirector::ApplyStamina(ACSCharacter* Character, bool bRun) const
 	}
 }
 
+void UCSRunDirector::HandlePlayerSpawned(ACSCharacter* Character)
+{
+	ApplyStamina(Character, bHasSetup && State != ECSRunState::Idle);
+}
+
 void UCSRunDirector::HandleDodged(ACSCharacter* Who)
 {
 	if (State == ECSRunState::Running && Who && Who->GetWorld() == GetWorld() && Who == GetPlayerCharacter())

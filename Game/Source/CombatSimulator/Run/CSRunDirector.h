@@ -82,6 +82,14 @@ public:
 	/** Other is a ball the player threw in this run (also after the character that threw it is gone). */
 	bool IsPlayerBall(const AActor* Other) const;
 
+	/**
+	 * The game mode spawned a character for the player (a run start or a leave respawns it, and so does
+	 * a fall off the map): it gets the run's stamina settings while a run is on or over, the usual
+	 * ones otherwise. The character a run started with is gone by the next frame, so setting it there
+	 * alone would never reach the one that plays the run.
+	 */
+	void HandlePlayerSpawned(ACSCharacter* Character);
+
 	/** Which side of the run a hit on Victim by Other belongs to. */
 	ECSRunHitSide Classify(const ACSCharacter* Victim, const AActor* Other) const;
 
