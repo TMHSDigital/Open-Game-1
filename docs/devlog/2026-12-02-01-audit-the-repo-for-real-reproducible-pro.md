@@ -13,7 +13,17 @@ clip: null
 
 ## Narrative
 
-<!-- narrative -->
+This session was an audit of the whole repository, split four ways: the Python tooling and the site, the release and Unreal scripts with the CI, the game code, and the docs. Every fix was reproduced first, with a failing test where one fits.
+
+In the game, five bugs were fixed. The one that changes play: a run's stamina settings (stamina off, recovery rate) never reached the player, only the run's dummies, because a run start respawns the player's character a frame later. The others: a guard or sprint stayed on after switching toggle back to hold; the tuning number box showed two decimals for a row stepped by 0.005; a strike whose clip could not play left the upper body on the animation; and a gamepad button could be rebound to a stick direction already used for Move or Look. The automation suite went from 145 to 150 tests.
+
+In the release script, `promoted` now refuses to run off `main`, a failed ledger push or version bump commit is undone so the command can be run again, the test stand-in for steamcmd is refused outside the test harness, and the gates run `uv` with `--locked` as the hooks and CI do. CI now scans commit messages for secrets. The release suite went from 141 to 154 tests.
+
+In the tooling, the secrets scanner now reads PNG text stored after the pixel data, flags armored PGP private keys and 17-digit SteamIDs, and honours its allow marker only in fixture paths matched from the repository root. `og session end` no longer drops the first letter of the first unstaged path, and the site escapes ledger cells in the builds page and no longer fails on a decision link in the README or a link to a file that is not a page. The git hooks have tests now.
+
+The docs were checked against the code and brought in line: who runs uploads and records promotions (decisions 0014 and 0024), the release gates and exit codes, the pause screen's tabs and settings rows, the play-test scenarios and the tool list.
+
+Left for the owner: the dependency advisory check was not run; a few release-process questions (what `promoted` should check on `main`, the `-SkipPackage` path); and some game findings that were not reproduced or are rule decisions, such as whether walking into a downed dummy should count as a hit. No decision was opened or closed. Next comes a development upload of this build.
 
 ## Changes
 
