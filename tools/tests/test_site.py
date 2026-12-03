@@ -235,6 +235,25 @@ def test_builds_page_links_commit_changes_and_release_notes(repo, tmp_path):
     assert 'data-label="What changed">second' in page
 
 
+def test_builds_page_escapes_a_ledger_cell_that_is_not_a_commit(repo, tmp_path):
+    (repo / ".git").mkdir()
+    (repo / ".git" / "config").write_text(
+        '[remote "origin"]\n\turl = https://github.com/someone/project.git\n', "utf-8")
+    ledger = repo / "docs" / "steam" / "BUILDS.md"
+    odd = '"><script>alert(1)</script>'
+    ledger.write_text(ledger.read_text("utf-8") + "| 0.1.1 | 12346 | " + odd +
+                      " | 2026-11-23T10:00:00Z | 2026-11-23T10:05:00Z | | | | second |\n"
+                      "| 0.1.2 | 12347 | " + "c" * 40 +
+                      " | 2026-11-24T10:00:00Z | 2026-11-24T10:05:00Z | | | | third |\n", "utf-8")
+    out = tmp_path / "_site"
+    site.build(repo, out)
+    page = (out / "builds.html").read_text("utf-8")
+    assert "<script>" not in page
+    # A compare link needs a commit on both sides; the good rows still get theirs.
+    assert "compare/" not in page
+    assert f"https://github.com/someone/project/commit/{'c' * 40}" in page
+
+
 def test_steam_status_names_the_build_live_on_each_branch():
     ledger = (BUILDS_HEAD
               + "| 0.1.0 | 1 | " + SHA + " | t | 2026-11-22T10:05:00Z | 2026-11-23T10:05:00Z | 2026-11-22T11:00:00Z | | a |\n"

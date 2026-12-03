@@ -384,7 +384,8 @@ class _Site:
                     commit = f'<a href="https://github.com/{slug}/commit/{sha}"><code>{sha[:7]}</code></a>'
                 links = []
                 prev_sha = cell(prev, "git_sha") if prev else ""
-                if slug and prev_sha and sha:
+                # Both ends must be commits: the cells go into the link as they are.
+                if slug and all(re.fullmatch(r"[0-9a-f]{7,40}", s) for s in (prev_sha, sha)):
                     links.append(f'<a href="https://github.com/{slug}/compare/{prev_sha}...{sha}">'
                                  f'changes since {_esc(cell(prev, "version"))}</a>')
                 if slug and re.fullmatch(r"\d+\.\d+\.\d+", version):
