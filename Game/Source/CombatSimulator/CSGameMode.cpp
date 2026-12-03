@@ -81,6 +81,11 @@ APawn* ACSGameMode::SpawnDefaultPawnAtTransform_Implementation(AController* NewP
 			SyncDummies(WeakCharacter.Get());
 		});
 		SyncDummies(Character);
+		// A run that is on applies to the character that plays it, not only the one it started with.
+		if (RunDirector)
+		{
+			RunDirector->HandlePlayerSpawned(Character);
+		}
 	}
 	return Pawn;
 }
