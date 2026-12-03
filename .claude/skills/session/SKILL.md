@@ -17,7 +17,7 @@ Rules:
 
 1. Ask for the goal in one line. Ask whether to record this session (yes or no).
 2. If yes: screencast `start_recording` with target `window:exe=UnrealEditor.exe` (or `full` if the editor is not the subject). Note the returned session id.
-3. Run `uv run --project tools python -m og session start "<goal>"`. Add `--commit` to also create an empty `chore: session <id> start` commit carrying a `Session-Start: <id>` trailer; this lets `end` recover the start point if the state file is lost (for example after a restart). The goal goes into a `Session-Goal:` trailer on the same commit. `start` writes nothing under `docs/`: the entry is written by `end`, so an open session leaves the tree clean and a release can run during it.
+3. Run `uv run --project tools python -m og session start "<goal>"`. Add `--commit` to also create an empty `chore: session <id> start` commit carrying a `Session-Start: <id>` trailer; this lets `end` recover the start point if the state file is lost (for example after a restart). The goal goes into a `Session-Goal:` trailer on the same commit. `start` writes nothing under `docs/`: the entry is written by `end`, so an open session leaves the tree clean and a release can run during it. If a session is still open, `start` refuses and names it: end it with `og session end`, or, only when the user says to drop it, pass `--replace`.
 4. It prints the id, then every open item from `docs/steam/SETUP-CHECKLIST.md` (if that file exists). Mention open items to the user.
 5. If recording, write the screencast session id into `_scratch/session.json` as `screencast_session`.
 
