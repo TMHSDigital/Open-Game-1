@@ -680,6 +680,18 @@ try {
     $r = Invoke-Release @('promoted', '0.1.1', '-NoGitHub')
     $remoteLedger = (Invoke-Git $fx.Remote show 'main:docs/steam/BUILDS.md') -join "`n"
     Check 'promoted: the same promotion is recorded once the push works' ($r.Code -eq 0 -and (Get-DefaultLive) -and $remoteLedger -match '\| 0\.1\.1 \| 98765 \|(?:[^|]*\|){4} \d{4}-\d\d-\d\dT') ($r.Output + "`n" + $remoteLedger)
+
+    # --- A version bump that cannot be committed is undone ----------------------------------------
+    New-Fixture | Out-Null
+    $failHooks = Join-Path $fx.Root 'hooks-fail'
+    New-Item -ItemType Directory -Force -Path $failHooks | Out-Null
+    [IO.File]::WriteAllText((Join-Path $failHooks 'pre-commit'), "#!/bin/sh`necho 'pre-commit says no'`nexit 1`n")
+    Invoke-Git $fx.Repo config core.hooksPath $failHooks.Replace('\', '/') | Out-Null
+    $bumpLog = Join-Path $fx.Root 'steamcmd-args-bump.log'
+    $r = Invoke-Release @('dev', '-NoGitHub') @{ FAKE_STEAMCMD_LOG = $bumpLog }
+    $headNow = ((Invoke-Git $fx.Repo rev-parse HEAD) | Out-String).Trim()
+    $dirtyNow = @(Invoke-Git $fx.Repo status --porcelain | Where-Object { $_ })
+    Check 'a bump commit that fails stops before steamcmd and leaves the tree clean at the old version' ($r.Code -eq 1 -and $r.Output -match 'pre-commit says no' -and -not (Test-Path -LiteralPath $bumpLog) -and $headNow -eq $fx.Head -and $dirtyNow.Count -eq 0 -and (Get-Content (Join-Path $fx.Repo 'Game\Config\DefaultGame.ini') -Raw) -match 'ProjectVersion=0\.1\.0') ($r.Output + "`n" + ($dirtyNow -join "`n"))
 }
 finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue

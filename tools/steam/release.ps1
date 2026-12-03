@@ -669,8 +669,18 @@ function Invoke-Upload {
         Set-ProjectVersion $iniPath $version
         if ($SkipGitGates) { Write-Host "ProjectVersion bumped to $version (not committed: -SkipGitGates)." }
         else {
-            Invoke-Git add '--' 'Game/Config/DefaultGame.ini' | Out-Null
-            Invoke-Git commit -q -m "chore: release $version" '--' 'Game/Config/DefaultGame.ini' | Out-Null
+            try {
+                Invoke-Git add '--' 'Game/Config/DefaultGame.ini' | Out-Null
+                Invoke-Git commit -q -m "chore: release $version" '--' 'Game/Config/DefaultGame.ini' | Out-Null
+            }
+            catch {
+                # A commit that fails (a pre-commit hook, for one) must not leave the bumped ini
+                # behind: the tree would be dirty and the next run would stop at gate 2.
+                $why = $_.Exception.Message.Trim()
+                & git -C $RepoDir reset -q HEAD '--' 'Game/Config/DefaultGame.ini' 2>&1 | Out-Null
+                & git -C $RepoDir checkout -q '--' 'Game/Config/DefaultGame.ini' 2>&1 | Out-Null
+                throw "The version bump to $version could not be committed and was undone; nothing was packaged or uploaded. ($why)"
+            }
             $bumpCommitted = $true
             Write-Host "ProjectVersion bumped to $version and committed (pushed after the upload)."
         }
