@@ -156,9 +156,26 @@ def _redact(line: str, spans) -> str:
 suppressed_lines = 0  # lines the pragma silenced in this process; `run` reports the count
 
 
+_pragma_root: Path | None = None
+
+
 def _pragma_applies(path: str) -> bool:
-    posix = str(path).replace("\\", "/")
-    return posix == "selftest" or any(p in posix for p in PRAGMA_PATHS)
+    """True for the fixture files (PRAGMA_PATHS), by their path from the repository root. A
+    path that merely contains one of them (docs/tools/tests/x.md) is not a fixture file. A full
+    path is taken relative to the repository it is in."""
+    global _pragma_root
+    if str(path) == "selftest":
+        return True
+    p = Path(path)
+    if p.is_absolute():
+        try:
+            if _pragma_root is None:
+                _pragma_root = _repo_root().resolve()
+            p = p.resolve().relative_to(_pragma_root)
+        except (ValueError, OSError, subprocess.SubprocessError, RepoError):
+            return False  # outside the repository: not one of its fixture files
+    posix = p.as_posix()
+    return any(posix.startswith(f) if f.endswith("/") else posix == f for f in PRAGMA_PATHS)
 
 
 def scan_text(text: str, path: str, emails: bool = True) -> list[Finding]:

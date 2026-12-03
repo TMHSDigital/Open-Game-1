@@ -119,6 +119,19 @@ def test_pragma_is_ignored_outside_fixture_files():
     assert [f.rule for f in scan_text(text, "docs/devlog/entry.md")] == ["steam-id"]
 
 
+@pytest.mark.parametrize("path", ["docs/tools/tests/notes.md", "Game/Plugins/X/tools/tests/a.md",
+                                  "docs/tools/og/secrets.py", "tools/og/secrets.py.md"])
+def test_pragma_is_ignored_in_a_path_that_only_contains_a_fixture_path(path):
+    text = f"STEAM_APPID={'1234567'}  <!-- {PRAGMA} -->"  # og-secrets: allow
+    assert [f.rule for f in scan_text(text, path)] == ["steam-id"]
+
+
+def test_pragma_applies_to_a_fixture_file_given_by_its_full_path():
+    text = f"STEAM_APPID={'1234567'}  # {PRAGMA}"  # og-secrets: allow
+    assert scan_text(text, str(TOOLS / "tests" / "fixture.py")) == []
+    assert scan_text(text, str(TOOLS / "og" / "secrets.py")) == []
+
+
 def test_excerpt_is_redacted():
     text = (f"STEAM_API_KEY={KEY}\n{GHP}\n{MAIL}\n"
             "steamLoginSecure=supersecretvalue")  # og-secrets: allow
