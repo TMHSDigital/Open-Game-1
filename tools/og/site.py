@@ -86,8 +86,9 @@ class _Site:
             self.base = f"https://{owner.lower()}.github.io/{name}/"
         self.slug = slug
 
-    def fix_links(self, body: str, src_dir: str) -> str:
-        """Rewrite relative links to .md files in a rendered page one level below the site root.
+    def fix_links(self, body: str, src_dir: str, root: str = "../") -> str:
+        """Rewrite relative links to .md files in a rendered page. root is the way from the page
+        to the site root: "../" for a page one level below it, "" for the home page.
 
         The docs link to each other by repo-relative markdown path, which works on GitHub but
         not here: only .html pages are published. A link to a decision or milestone that has a
@@ -95,14 +96,21 @@ class _Site:
         def sub(m: re.Match) -> str:
             href = html.unescape(m.group(1))
             path, sep, frag = href.partition("#")
-            if _NOT_RELATIVE.match(href) or not path.endswith(".md"):
+            if _NOT_RELATIVE.match(href) or not path:
                 return m.group(0)
             target = posixpath.normpath(posixpath.join(src_dir, path))
+            if not path.endswith(".md"):
+                # A file in the repository that the site does not publish (a script, a config)
+                # goes to GitHub like any other document. Published media and links that
+                # resolve nowhere are left alone: the build's link check judges those.
+                if (target.startswith(("../", "docs/devlog/media/")) or target == ".."
+                        or not (self.repo / target).exists()):
+                    return m.group(0)
             new = None
             for folder, pattern in (("decisions", r"\d{4}-[^/]+"), ("milestones", r"m\d+-[^/]+")):
                 hit = re.fullmatch(rf"docs/{folder}/({pattern})\.md", target)
                 if hit and (self.docs / folder / f"{hit.group(1)}.md").is_file():
-                    new = f"../{folder}/{hit.group(1)}.html{sep}{frag}"
+                    new = f"{root}{folder}/{hit.group(1)}.html{sep}{frag}"
             if new is None:
                 slug = gh.repo_slug(self.repo)
                 new = f"https://github.com/{slug}/blob/main/{target}{sep}{frag}" if slug else "#"
@@ -384,7 +392,8 @@ class _Site:
                     commit = f'<a href="https://github.com/{slug}/commit/{sha}"><code>{sha[:7]}</code></a>'
                 links = []
                 prev_sha = cell(prev, "git_sha") if prev else ""
-                if slug and prev_sha and sha:
+                # Both ends must be commits: the cells go into the link as they are.
+                if slug and all(re.fullmatch(r"[0-9a-f]{7,40}", s) for s in (prev_sha, sha)):
                     links.append(f'<a href="https://github.com/{slug}/compare/{prev_sha}...{sha}">'
                                  f'changes since {_esc(cell(prev, "version"))}</a>')
                 if slug and re.fullmatch(r"\d+\.\d+\.\d+", version):
@@ -430,7 +439,7 @@ class _Site:
         readme_path = self.repo / "README.md"
         readme = readme_path.read_text("utf-8") if readme_path.is_file() else ""
         in_build = readme_section(readme, "In the build")
-        in_build_html = (self.fix_links(_render_md(in_build), "") if in_build
+        in_build_html = (self.fix_links(_render_md(in_build), "", root="") if in_build
                          else '<p class="empty">Nothing described yet.</p>')
 
         # Status: the newest decision, build and session, and the questions open.

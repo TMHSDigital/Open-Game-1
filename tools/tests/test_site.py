@@ -199,6 +199,23 @@ def test_decision_links_to_other_docs_are_rewritten(repo, tmp_path):
     assert site.broken_links(out) == []
 
 
+def test_link_to_a_repository_file_that_is_not_a_page_goes_to_github(repo, tmp_path):
+    # A decision may link the script it is about. The file exists in the repository, so the link
+    # is valid there; the site does not publish it, and the build must not call the link broken.
+    (repo / ".git").mkdir()
+    (repo / ".git" / "config").write_text(
+        '[remote "origin"]\n\turl = https://github.com/someone/project.git\n', "utf-8")
+    (repo / "tools").mkdir()
+    (repo / "tools" / "run.ps1").write_text("exit 0\n", "utf-8")
+    (repo / "docs" / "decisions" / "0002-script.md").write_text(
+        "# 0002: Script\n\nStatus: Accepted\nDate: 2026-11-02\n\n"
+        "See [the script](../../tools/run.ps1#L1).\n", "utf-8")
+    out = tmp_path / "_site"
+    site.build(repo, out)
+    page = (out / "decisions" / "0002-script.html").read_text("utf-8")
+    assert 'href="https://github.com/someone/project/blob/main/tools/run.ps1#L1"' in page
+
+
 def test_build_fails_on_a_broken_relative_link(repo, tmp_path):
     (repo / "docs" / "decisions" / "0003-bad.md").write_text(
         "# 0003: Bad\n\nStatus: Accepted\nDate: 2026-11-03\n\n[gone](missing-page.html)\n", "utf-8")
@@ -233,6 +250,25 @@ def test_builds_page_links_commit_changes_and_release_notes(repo, tmp_path):
     assert "2026-11-23 10:05" in page and "2026-11-23T10:05:00Z" not in page
     assert "live now" in page
     assert 'data-label="What changed">second' in page
+
+
+def test_builds_page_escapes_a_ledger_cell_that_is_not_a_commit(repo, tmp_path):
+    (repo / ".git").mkdir()
+    (repo / ".git" / "config").write_text(
+        '[remote "origin"]\n\turl = https://github.com/someone/project.git\n', "utf-8")
+    ledger = repo / "docs" / "steam" / "BUILDS.md"
+    odd = '"><script>alert(1)</script>'
+    ledger.write_text(ledger.read_text("utf-8") + "| 0.1.1 | 12346 | " + odd +
+                      " | 2026-11-23T10:00:00Z | 2026-11-23T10:05:00Z | | | | second |\n"
+                      "| 0.1.2 | 12347 | " + "c" * 40 +
+                      " | 2026-11-24T10:00:00Z | 2026-11-24T10:05:00Z | | | | third |\n", "utf-8")
+    out = tmp_path / "_site"
+    site.build(repo, out)
+    page = (out / "builds.html").read_text("utf-8")
+    assert "<script>" not in page
+    # A compare link needs a commit on both sides; the good rows still get theirs.
+    assert "compare/" not in page
+    assert f"https://github.com/someone/project/commit/{'c' * 40}" in page
 
 
 def test_steam_status_names_the_build_live_on_each_branch():
@@ -306,6 +342,16 @@ def test_home_page_reads_status_and_the_build_from_the_repo(repo, tmp_path):
     assert 'data-nav="devlog" aria-current="page"' in (out / "devlog.html").read_text("utf-8")
     assert (out / "robots.txt").is_file()
     assert (out / "404.html").is_file()
+
+
+def test_home_page_links_a_decision_named_in_the_readme(repo, tmp_path):
+    # The home page is at the site root, one level above the pages fix_links was written for.
+    (repo / "README.md").write_text(
+        "# Game\n\n## In the build\n\nFiles, by [decision 0001](docs/decisions/0001-use-files.md).\n",
+        "utf-8")
+    out = tmp_path / "_site"
+    site.build(repo, out)
+    assert 'href="decisions/0001-use-files.html"' in (out / "index.html").read_text("utf-8")
 
 
 def test_readme_section_stops_at_the_next_heading():

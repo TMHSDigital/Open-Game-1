@@ -119,6 +119,19 @@ def test_pragma_is_ignored_outside_fixture_files():
     assert [f.rule for f in scan_text(text, "docs/devlog/entry.md")] == ["steam-id"]
 
 
+@pytest.mark.parametrize("path", ["docs/tools/tests/notes.md", "Game/Plugins/X/tools/tests/a.md",
+                                  "docs/tools/og/secrets.py", "tools/og/secrets.py.md"])
+def test_pragma_is_ignored_in_a_path_that_only_contains_a_fixture_path(path):
+    text = f"STEAM_APPID={'1234567'}  <!-- {PRAGMA} -->"  # og-secrets: allow
+    assert [f.rule for f in scan_text(text, path)] == ["steam-id"]
+
+
+def test_pragma_applies_to_a_fixture_file_given_by_its_full_path():
+    text = f"STEAM_APPID={'1234567'}  # {PRAGMA}"  # og-secrets: allow
+    assert scan_text(text, str(TOOLS / "tests" / "fixture.py")) == []
+    assert scan_text(text, str(TOOLS / "og" / "secrets.py")) == []
+
+
 def test_excerpt_is_redacted():
     text = (f"STEAM_API_KEY={KEY}\n{GHP}\n{MAIL}\n"
             "steamLoginSecure=supersecretvalue")  # og-secrets: allow
@@ -418,8 +431,12 @@ FAKE_ID = "1234" + "567"
     "DepotID " + FAKE_ID,
     "Logging in user 'some" + "builder' [U:1:" + "12345678] to Steam Public...OK",  # og-secrets: allow
     "steamcmd +login some" + "builder +run_app_build x.vdf",  # og-secrets: allow
+    # The same account as [U:1:n], in the 64-bit form profile links and logs use.
+    "https://steamcommunity.com/profiles/7656119" + "8012345678",
+    "steamid 7656119" + "8012345678 logged on",
     "github_pat_" + "A1b2" * 8,
     "-----BEGIN OPENSSH " + "PRIVATE KEY-----",
+    "-----BEGIN PGP " + "PRIVATE KEY BLOCK-----",
     "AKIA" + "ABCDEFGHIJKLMNOP",
 ])
 def test_flags_leak_shapes_outside_assignments(line):
@@ -471,3 +488,18 @@ def test_batched_index_read_matches_git_show(tmp_path):
     assert blobs["not-there.txt"] is None
     for name in names[:3]:
         assert blobs[name] == secrets._index_blob(name, tmp_path)[0]
+
+
+def test_png_text_chunk_after_the_image_data_is_scanned(tmp_path):
+    # A PNG may hold its text chunks after the pixel data (many editors write them there).
+    # Pillow only reads those once the image has been decoded.
+    import struct
+    import zlib
+    data = png(tmp_path / "plain.png").read_bytes()
+    body = b"Comment\0" + MAIL.encode()
+    chunk = (struct.pack(">I", len(body)) + b"tEXt" + body
+             + struct.pack(">I", zlib.crc32(b"tEXt" + body) & 0xFFFFFFFF))
+    iend = data.rindex(b"IEND") - 4
+    late = tmp_path / "late.png"
+    late.write_bytes(data[:iend] + chunk + data[iend:])
+    assert "private-email" in {f.rule for f in scan_image(late)}

@@ -652,3 +652,16 @@ def test_end_without_game_changes_needs_no_captures(repo):
     game_commit(repo, "Game/Plugins/CSCharacter/README.md", "docs: plugin readme")
     commit(repo, "docs: something")
     assert session.end(repo, today=DAY) == 0
+
+
+def test_changed_paths_keeps_the_first_unstaged_path_whole(repo):
+    # `git status --porcelain` starts an unstaged change with a space (" M path"). The first
+    # line must not lose it, or the path loses its first letter and no rule matches it.
+    (repo / "Game" / "Source").mkdir(parents=True)
+    (repo / "Game/Source/Fight.cpp").write_text("int a;\n", "utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "feat: source")
+    start = git(repo, "rev-parse", "HEAD")
+    (repo / "Game/Source/Fight.cpp").write_text("int b;\n", "utf-8")
+    assert session._changed_paths(repo, start) == ["Game/Source/Fight.cpp"]
+    assert session.game_changes(repo, {"start_sha": start}) == ["Game/Source/Fight.cpp"]

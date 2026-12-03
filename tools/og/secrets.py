@@ -68,6 +68,9 @@ RULES = [
      re.compile(r"\bdepot\s+(?P<s>\d{4,})\b", re.I)),
     ("steam-id",
      re.compile(r"\[U:1:(?P<s>\d+)\]")),
+    # The same account as a 64-bit SteamID (17 digits, all individual accounts start 7656119).
+    ("steam-id",
+     re.compile(r"(?<!\d)(?P<s>7656119\d{10})(?!\d)")),
     ("steam-build-account",
      re.compile(r"STEAM_BUILD_ACCOUNT[\"']?\s*[=:][ \t]*[\"']?(?P<s>[A-Za-z0-9_.@-]+)")),
     ("steam-build-account",
@@ -81,7 +84,7 @@ RULES = [
     ("github-token",
      re.compile(r"\b(?P<s>github_pat_[A-Za-z0-9_]{20,})")),
     ("private-key",
-     re.compile(r"(?P<s>-----BEGIN [A-Z ]*PRIVATE KEY-----)")),
+     re.compile(r"(?P<s>-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----)")),
     ("aws-access-key",
      re.compile(r"\b(?P<s>AKIA[0-9A-Z]{16})\b")),
     ("valve-confidential",
@@ -156,9 +159,26 @@ def _redact(line: str, spans) -> str:
 suppressed_lines = 0  # lines the pragma silenced in this process; `run` reports the count
 
 
+_pragma_root: Path | None = None
+
+
 def _pragma_applies(path: str) -> bool:
-    posix = str(path).replace("\\", "/")
-    return posix == "selftest" or any(p in posix for p in PRAGMA_PATHS)
+    """True for the fixture files (PRAGMA_PATHS), by their path from the repository root. A
+    path that merely contains one of them (docs/tools/tests/x.md) is not a fixture file. A full
+    path is taken relative to the repository it is in."""
+    global _pragma_root
+    if str(path) == "selftest":
+        return True
+    p = Path(path)
+    if p.is_absolute():
+        try:
+            if _pragma_root is None:
+                _pragma_root = _repo_root().resolve()
+            p = p.resolve().relative_to(_pragma_root)
+        except (ValueError, OSError, subprocess.SubprocessError, RepoError):
+            return False  # outside the repository: not one of its fixture files
+    posix = p.as_posix()
+    return any(posix.startswith(f) if f.endswith("/") else posix == f for f in PRAGMA_PATHS)
 
 
 def scan_text(text: str, path: str, emails: bool = True) -> list[Finding]:
@@ -184,18 +204,25 @@ def _image_metadata_findings(data: bytes, path: str) -> list[Finding]:
         from PIL import Image
     except ImportError:
         return [Finding(path, 0, "unscannable-image", "Pillow is not installed")]
-    pieces: list[str] = []
+    pieces: dict[str, None] = {}  # ordered, and each value once
+
+    def collect(im) -> None:
+        for value in list(im.info.values()) + list(im.getexif().values()):
+            if isinstance(value, bytes):
+                value = value.decode("utf-8", "replace")
+            if isinstance(value, str):
+                pieces[value] = None
+
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
             with Image.open(io.BytesIO(data)) as im:
                 im.load()  # fully decode: detects truncated/corrupt files
+                # Metadata stored after the pixel data (PNG text chunks written after IDAT) is
+                # only read by the decode, so it is collected here as well as from a fresh open.
+                collect(im)
             with Image.open(io.BytesIO(data)) as im:
-                for value in list(im.info.values()) + list(im.getexif().values()):
-                    if isinstance(value, bytes):
-                        value = value.decode("utf-8", "replace")
-                    if isinstance(value, str):
-                        pieces.append(value)
+                collect(im)
     except Image.UnidentifiedImageError:
         return []  # genuinely not an image; nothing to read
     except Exception as exc:
