@@ -810,7 +810,7 @@ function Invoke-Promote {
         '1. Fill the [narrative] marker in post.bbcode and github-release.md (the release skill drafts it from the devlogs listed in patch-notes.md).',
         "2. Steamworks, SteamPipe, Builds: set BuildID $($row.build_id) live on the default branch, then publish. No script ever does this.",
         '3. Publish post.bbcode as a Steam event (Community, Events and Announcements).',
-        "4. Then run, in your own terminal: pwsh tools/steam/release.ps1 promoted $Version"
+        "4. Then record it: pwsh tools/steam/release.ps1 promoted $Version (inside Claude Code it records only once Steam shows the build live on default; decision 0024)."
     )
     Set-Content -LiteralPath (Join-Path $draft 'checklist.md') -Value $check -Encoding utf8
     Write-Host "Drafted $draft (post.bbcode, patch-notes.md, github-release.md, checklist.md): $($subjects.Count) commit(s), $($devlogs.Count) devlog(s) $since."

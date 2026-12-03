@@ -102,6 +102,7 @@ if ($i -ge 0) { $entry.input = Get-Content -LiteralPath $args[$i + 1] -Raw }
 $n = [array]::IndexOf($args, '--notes-file')
 if ($n -ge 0) { $entry.notes = Get-Content -LiteralPath $args[$n + 1] -Raw }
 Add-Content -LiteralPath $env:GH_RECORD -Value ($entry | ConvertTo-Json -Compress -Depth 5)
+if ($env:GH_FAIL) { Write-Output 'gh: simulated failure'; exit 1 }
 if (@($args | Where-Object { "$_" -match '/deployments$' }).Count -gt 0) { Write-Output '4242' }
 exit 0
 '@
@@ -147,13 +148,13 @@ function New-Fixture {
 }
 
 # Runs release.ps1 in a child pwsh with test env vars; restores the parent env afterwards.
-function Invoke-Release([string[]]$Arguments, [hashtable]$EnvOverride = @{}, [switch]$NoDefaults) {
+function Invoke-Release([string[]]$Arguments, [hashtable]$EnvOverride = @{}, [switch]$NoDefaults, [string]$Script = $release) {
     $envVars = [ordered]@{
         STEAM_APPID = '1234560'; STEAM_DEPOT_WIN = '1234561'; STEAM_BUILD_ACCOUNT = 'fake_builder'  # og-secrets: allow (fake test IDs)
         STEAMCMD_PATH = $null; CLAUDECODE = $null; UE_ROOT = $ue58; RELEASE_TEST_MODE = '1'
         FAKE_STEAMCMD_MODE = 'ok'; FAKE_STEAMCMD_BUILDID = '98765'; FAKE_STEAMCMD_BRANCHES = $null
         FAKE_CHECK_FAIL = $null; FAKE_CHECK_REAL = $null; FAKE_STEAMCMD_INFO = $null; FAKE_STEAMCMD_LOG = $null
-        GH_RECORD = $script:fx.Record; PATH = "$shimDir;$env:PATH"
+        GH_RECORD = $script:fx.Record; GH_FAIL = $null; PATH = "$shimDir;$env:PATH"
     }
     foreach ($k in $EnvOverride.Keys) { $envVars[$k] = $EnvOverride[$k] }
     $saved = @{}
@@ -167,7 +168,7 @@ function Invoke-Release([string[]]$Arguments, [hashtable]$EnvOverride = @{}, [sw
             '-SteamCmd', $fakeSteamcmd, '-CheckCommand', $checkCmd, '-SkipPackage')
     }
     try {
-        $out = & pwsh -NoProfile -File $release @Arguments @base 2>&1
+        $out = & pwsh -NoProfile -File $Script @Arguments @base 2>&1
         [pscustomobject]@{ Code = $LASTEXITCODE; Output = ($out | Out-String) }
     }
     finally {
@@ -556,6 +557,7 @@ try {
     Check 'promote: patch notes list commits and devlogs since the last default build' ($notes -match 'third change' -and $notes -notmatch 'second change' -and $notes -match '2026-11-22-01-third\.md') $notes
     $checklist = if (Test-Path (Join-Path $draft 'checklist.md')) { Get-Content (Join-Path $draft 'checklist.md') -Raw } else { '' }
     Check 'promote: checklist says set live on default, publish post, then run promoted' ($checklist -match 'default' -and $checklist -match 'post\.bbcode' -and $checklist -match 'release\.ps1 promoted 0\.1\.1') $checklist
+    Check 'promote: checklist does not keep promoted to the owner''s terminal (decision 0024)' ($checklist -notmatch 'your own terminal' -and $checklist -match 'decision 0024') $checklist
     Check 'promote changes no tracked file' (-not (Invoke-Git $fx.Repo status --porcelain) -and -not $statusBefore)
     Check 'promote makes no gh calls' ((Get-GhCalls).Count -eq 0)
 
