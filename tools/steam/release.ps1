@@ -28,8 +28,9 @@
 # promotion (promoted) once steamcmd shows that build live on the default branch (decision 0024).
 # No script ever sets the default branch live: the owner does, in Steamworks.
 #
-# IDs come from environment variables. If one is not set, only these keys are read from .env:
-# STEAM_APPID, STEAM_DEPOT_WIN, STEAM_BUILD_ACCOUNT, STEAMCMD_PATH. Values are never printed.
+# IDs come from the repo's gitignored .env file or from environment variables. Only these keys are
+# read from .env: STEAM_APPID, STEAM_DEPOT_WIN, STEAM_BUILD_ACCOUNT, STEAMCMD_PATH. A non-empty .env
+# value wins over an inherited environment variable (Import-SteamEnv). Values are never printed.
 # steamcmd output is masked (Protect-SteamOutput) before it is shown or written to the log.
 # No password is stored anywhere: steamcmd asks for it (and Steam Guard) on first login and caches a
 # session in its own folder.
