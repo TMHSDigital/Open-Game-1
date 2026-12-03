@@ -30,6 +30,21 @@ namespace
 		return nullptr;
 	}
 
+	// Direction is one of a stick's four direction buttons and Axis is that stick's axis key (both
+	// axes, or one of them).
+	bool IsSameStick(const FKey& Direction, const FKey& Axis)
+	{
+		const bool bLeft = Direction == EKeys::Gamepad_LeftStick_Up || Direction == EKeys::Gamepad_LeftStick_Down
+			|| Direction == EKeys::Gamepad_LeftStick_Left || Direction == EKeys::Gamepad_LeftStick_Right;
+		const bool bRight = Direction == EKeys::Gamepad_RightStick_Up || Direction == EKeys::Gamepad_RightStick_Down
+			|| Direction == EKeys::Gamepad_RightStick_Left || Direction == EKeys::Gamepad_RightStick_Right;
+		if (bLeft)
+		{
+			return Axis == EKeys::Gamepad_Left2D || Axis == EKeys::Gamepad_LeftX || Axis == EKeys::Gamepad_LeftY;
+		}
+		return bRight && (Axis == EKeys::Gamepad_Right2D || Axis == EKeys::Gamepad_RightX || Axis == EKeys::Gamepad_RightY);
+	}
+
 	// What a mapping of the context is called in a message: its display name when rebindable
 	// ("Move Forward"), else its action's name ("Pause", "Debug Reload").
 	FString Describe(const FEnhancedActionKeyMapping& Mapping, const FPlayerKeyMapping* PlayerMapping)
@@ -115,7 +130,9 @@ bool FCSKeyBindings::CanUse(const UInputMappingContext& Context, const UEnhanced
 			continue;
 		}
 		const FKey InUse = PlayerMapping ? PlayerMapping->GetCurrentKey() : Mapping.Key;
-		if (InUse == NewKey)
+		// A stick direction is the same stick as its axes: with the stick on Move, a strike on "left
+		// stick up" would be thrown every time the player walks forward.
+		if (InUse == NewKey || IsSameStick(NewKey, InUse))
 		{
 			OutReason = FString::Printf(TEXT("%s is already on %s."), *KeyName, *Describe(Mapping, PlayerMapping));
 			return false;

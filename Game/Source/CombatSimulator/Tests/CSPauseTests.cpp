@@ -500,6 +500,52 @@ bool FCSPauseRebindableMappingsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// A nudge of a stick while a gamepad key waits for its new button arrives as a stick direction
+// (Gamepad_LeftStick_Up). The left stick is Move and the right one Look: a strike on a direction of
+// either would be thrown every time the player walks or looks that way.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSPauseStickDirectionsTest, "CombatSimulator.CS.Pause.StickDirectionsInUseAreRefused", CSPauseTests::TestFlags)
+bool FCSPauseStickDirectionsTest::RunTest(const FString& Parameters)
+{
+	using namespace CSPlayRig;
+	FCSKeyBindings::bSaveToDisk = false;
+	StartPlay(this, PlaneMap, 0.5f);
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this]()
+	{
+		UWorld* World = PlayWorld();
+		ACSPlayerController* PC = World ? Cast<ACSPlayerController>(World->GetFirstPlayerController()) : nullptr;
+		ACSCharacter* Character = PlayerCharacter(World);
+		UEnhancedInputUserSettings* Settings = FCSKeyBindings::GetSettings(PC);
+		const UInputMappingContext* Context = Character ? Character->InputMappingContext.LoadSynchronous() : nullptr;
+		if (!TestNotNull(TEXT("The player has Enhanced Input user settings"), Settings) || !TestNotNull(TEXT("The character has its mapping context"), Context))
+		{
+			return true;
+		}
+		const TArray<FCSKeyBinding> Bindings = FCSKeyBindings::List(*Context, *Settings);
+		const FCSKeyBinding* Pad = Bindings.FindByPredicate([](const FCSKeyBinding& B) { return B.MappingName == TEXT("Kick") && B.bGamepad; });
+		if (!TestNotNull(TEXT("Kick is listed as a rebindable gamepad button"), Pad))
+		{
+			return true;
+		}
+		for (const FKey& Direction : {EKeys::Gamepad_LeftStick_Up, EKeys::Gamepad_LeftStick_Down, EKeys::Gamepad_LeftStick_Left, EKeys::Gamepad_LeftStick_Right,
+			EKeys::Gamepad_RightStick_Up, EKeys::Gamepad_RightStick_Down, EKeys::Gamepad_RightStick_Left, EKeys::Gamepad_RightStick_Right})
+		{
+			FString Reason;
+			TestFalse(FString::Printf(TEXT("Kick on %s is refused: the stick is in use"), *Direction.ToString()), FCSKeyBindings::CanUse(*Context, *Settings, *Pad, Direction, Reason));
+			TestTrue(FString::Printf(TEXT("And the reason says what has it (%s)"), *Reason), Reason.Contains(TEXT("already on")));
+		}
+		FString Reason;
+		TestTrue(TEXT("A free button is still accepted"), FCSKeyBindings::CanUse(*Context, *Settings, *Pad, EKeys::Gamepad_FaceButton_Top, Reason));
+		return true;
+	}));
+	EndPlay();
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([]()
+	{
+		FCSKeyBindings::bSaveToDisk = true;
+		return true;
+	}));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSPauseRebindKickTest, "CombatSimulator.CS.Pause.RebindKick", CSPauseTests::TestFlags)
 bool FCSPauseRebindKickTest::RunTest(const FString& Parameters)
 {
