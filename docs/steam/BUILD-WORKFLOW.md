@@ -31,7 +31,7 @@ Claude Code runs the development-branch steps (`dev`, `upload-only`, `preview`) 
 | `preview` | like `dry-run`, then steamcmd with `"Preview" "1"`: Steam checks the build and writes logs and a manifest, nothing is uploaded |
 | `status` | the ledger versus Steam's real branch state (steamcmd `app_info_print` with `+@NoPromptForPassword 1`), plus the open setup checklist items. If steamcmd fails or prints no branches block, it reports "Steam state: unknown" instead of a mismatch. steamcmd leaves the password-protected `development` branch out of `app_info_print` (or shows it without a build), so that row reads `?` with the reason, not MISMATCH: check the development build in the Steam client. The public branch is always compared |
 | `promote <ver>` | drafts the promotion into the gitignored `_release/<ver>/`: `post.bbcode`, `patch-notes.md`, `github-release.md`, `checklist.md`. Changes nothing on Steam or in tracked files |
-| `promoted <ver>` | after the owner set the build live on `default` and published the post: secret-scans every file in `_release/<ver>/` (a finding exits 1 with nothing recorded), then sets `default_live_utc` in the ledger, stamps the previous default build as replaced, turns the GitHub prerelease into a full release marked Latest with the published text, records a `steam-default` deployment |
+| `promoted <ver>` | after the owner set the build live on `default` and published the post: secret-scans every file in `_release/<ver>/` (a finding exits 1 with nothing recorded), then sets `default_live_utc` in the ledger, stamps the previous default build as replaced, turns the GitHub prerelease into a full release marked Latest with the published text, records a `steam-default` deployment. Run from `main` only (exit 11 otherwise, as gate 1): the ledger commit is pushed to `main`. If that commit or its push fails, the ledger change is undone and the run exits 1, so it can be run again |
 
 Switches for every mode: `-SkipPackage` (reuse the last package in `E:\CombatSimulatorBuilds\Windows`), `-Notes "text"` (added to the build description, the ledger and the release notes; secret-scanned in gate 7, before any upload).
 
@@ -55,16 +55,18 @@ Gates 1 to 10 run in this order on the tree as it is (before the version bump), 
 | 10 | the staging folder `_scratch/steam/content` was deleted and recreated empty | 20 |
 | 11 | after packaging and staging: the staged game starts. The script runs `CombatSimulator-Win64-Shipping.exe -CSSmokeTest=<file>` once in a small window. The game (`UCSStartupCheck`) waits for the player's character, checks that it has its mesh, physics asset, animation, tuning, mapping context and pause action, writes PASS or FAIL to the file and quits. A failure, a crash, a missing result or no result within 240 s stops the run before steamcmd, and the version bump is undone. Needs a desktop session | 21 |
 
+Gates 6 to 8 run `uv run --locked`, as the hooks and CI do: a `tools/uv.lock` that lags `tools/pyproject.toml` stops the gate instead of being rewritten.
+
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
 | 0 | ok |
-| 1 | any other error (bad arguments, packaging failed, a secret in the `_release/<ver>/` draft on `promoted`, a GitHub step failed after the upload). If the ledger commit or push fails after a real upload, the message says "Upload done as BuildID N; do not re-run": commit and push `docs/steam/BUILDS.md` by hand |
-| 11 to 21 | gate `code - 10` failed |
+| 1 | any other error (bad arguments, packaging failed, a secret in the `_release/<ver>/` draft on `promoted`, a GitHub step failed after the upload, the version bump could not be committed, the ledger commit or push failed on `promoted`). If the ledger commit or push fails after a real upload, the message says "Upload done as BuildID N; do not re-run": commit and push `docs/steam/BUILDS.md` by hand |
+| 11 to 21 | gate `code - 10` failed. 11 is also `promoted` run from a branch other than `main` |
 | 30 | steamcmd error: non-zero exit, or any `ERROR!` line even when the exit code is 0 |
 | 31 | steamcmd printed no BuildID |
-| 40 | refused: a `-Branch` other than `development` (including `default`, `Default`, ` default`, `public`), `promoted` inside Claude Code (`CLAUDECODE` set) for a build steamcmd does not show live on the default branch, or a test-only switch (`-SkipGitGates`, `-CheckCommand`, `-LedgerPath`, `-RepoDir`, `-NoGitHub`) outside `tools/steam/test-release.ps1` |
+| 40 | refused: a `-Branch` other than `development` (including `default`, `Default`, ` default`, `public`), `promoted` inside Claude Code (`CLAUDECODE` set) for a build steamcmd does not show live on the default branch, or a test-only switch (`-SkipGitGates`, `-CheckCommand`, `-LedgerPath`, `-RepoDir`, `-NoGitHub`) outside `tools/steam/test-release.ps1`, or a steamcmd that is a `.ps1` script (from `-SteamCmd`, `STEAMCMD_PATH` or `.env`) outside it |
 
 On 30 and 31 nothing is recorded: no ledger row, no release, no deployment.
 
@@ -72,7 +74,7 @@ On 30 and 31 nothing is recorded: no ledger row, no release, no deployment.
 
 `ProjectVersion` in `Game/Config/DefaultGame.ini` is `0.<milestone>.<build>`. `release dev` and `upload-only` bump the build number after the gates pass, commit `chore: release <version>` locally, then package, so the packaged game reports the version it was uploaded as. To start a new milestone, set `ProjectVersion` to `0.<milestone>.0` by hand and commit; the next release is `0.<milestone>.1`.
 
-The bump commit stays local until steamcmd reports a BuildID. If packaging, staging or steamcmd fails first, the script undoes the bump and nothing is pushed, so the next run uses the same version. If the build uploaded but could not be set live, the bump is kept and pushed, because that version now exists on Steam. The ledger only holds versions that reached Steam. Gate 3 requires local `main` to equal `origin/main`: pull first if it is behind.
+The bump commit stays local until steamcmd reports a BuildID. If the bump commit itself fails (a commit hook, for example), the bump is undone and the tree stays clean. If packaging, staging, the start check or steamcmd fails first, the script undoes the bump and nothing is pushed, so the next run uses the same version. If the build uploaded but could not be set live, the bump is kept and pushed, because that version now exists on Steam. The ledger only holds versions that reached Steam. Gate 3 requires local `main` to equal `origin/main`: pull first if it is behind.
 
 ## Staging and the VDFs
 
@@ -95,7 +97,7 @@ If `dev` fails with exit 30 and mentions a branch, the build may have uploaded b
 
 1. `pwsh tools/steam/release.ps1 promote <version>` (Claude can run this through the `release` skill, which also fills the `[narrative]` marker from the devlogs since the last default build).
 2. Follow `_release/<version>/checklist.md`: set the build live on `default` in Steamworks, publish `post.bbcode` as a Steam event.
-3. `pwsh tools/steam/release.ps1 promoted <version>` (Claude runs it once Steam shows the build live on default; the owner can run it in their own terminal). It refuses while a `[narrative]` marker is still unfilled, and when `og secrets` finds anything in `_release/<version>/` (the text it publishes).
+3. `pwsh tools/steam/release.ps1 promoted <version>` (Claude runs it once Steam shows the build live on default; the owner can run it in their own terminal), from `main`. It refuses while a `[narrative]` marker is still unfilled, and when `og secrets` finds anything in `_release/<version>/` (the text it publishes).
 
 ## Reading the Environments page
 

@@ -12,7 +12,7 @@ Full reference: `docs/steam/BUILD-WORKFLOW.md`. History: `docs/steam/BUILDS.md`.
 
 - Claude runs `dry-run`, `status`, `promote <ver>` and the test script `tools/steam/test-release.ps1`, the development-branch uploads in the next rule, and `promoted <ver>` once the owner has set that build live on default.
 - Claude runs `dev`, `upload-only` and `preview` itself, always through `tools/steam/release.ps1` and never by calling steamcmd directly or skipping a gate (decision 0014). Claude never sets `default` live. Inside Claude Code, `promoted` (decision 0024) first checks with steamcmd that the build is live on the default branch and refuses with exit 40 otherwise, recording nothing. If steamcmd asks for a password or a Steam Guard code, stop and ask the owner to log in to steamcmd; never handle the credentials.
-- Never pass the script's test-only switches (`-SkipGitGates`, `-CheckCommand`, `-LedgerPath`, `-RepoDir`, `-NoGitHub`). They exist for `tools/steam/test-release.ps1`; the script refuses them anywhere else (exit 40).
+- Never pass the script's test-only switches (`-SkipGitGates`, `-CheckCommand`, `-LedgerPath`, `-RepoDir`, `-NoGitHub`). They exist for `tools/steam/test-release.ps1`; the script refuses them anywhere else (exit 40), and likewise a steamcmd that is a `.ps1` script, whether from `-SteamCmd`, `STEAMCMD_PATH` or `.env`.
 - Never set the `default` branch live, and never suggest a command that does.
 - Never read `.env`, never print or write App IDs, Depot IDs or the build account name. The script prints only variable names.
 - Never attach game files to a GitHub Release.
@@ -47,7 +47,7 @@ Full reference: `docs/steam/BUILD-WORKFLOW.md`. History: `docs/steam/BUILDS.md`.
    pwsh tools/steam/release.ps1 promoted <ver>
    ```
 
-   It refuses while a `[narrative]` marker is left or when `og secrets` finds anything in `_release/<ver>/` (keep IDs, emails and Steamworks text out of the drafts), refuses (exit 40) unless steamcmd shows the build's BuildID live on the default branch, records `default_live_utc`, turns the prerelease into the Latest full release with `github-release.md` as its body, and records a `steam-default` deployment.
+   It refuses while a `[narrative]` marker is left or when `og secrets` finds anything in `_release/<ver>/` (keep IDs, emails and Steamworks text out of the drafts), refuses (exit 40) unless steamcmd shows the build's BuildID live on the default branch, records `default_live_utc`, turns the prerelease into the Latest full release with `github-release.md` as its body, and records a `steam-default` deployment. Run it from `main`: on any other branch it exits 11 and records nothing. Exit 1 saying the ledger change was undone means the ledger commit or its push failed and nothing is recorded: fix the cause and run it again.
 
 ## Check what is on Steam
 

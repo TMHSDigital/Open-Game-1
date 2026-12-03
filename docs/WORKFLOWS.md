@@ -123,7 +123,7 @@ Skill: `release`. Script: `tools/steam/release.ps1 promote`. Tools: `gh`, owner 
 1. `pwsh tools/steam/release.ps1 promote <ver>` writes `_release/<ver>/` (gitignored): `post.bbcode`, `patch-notes.md`, `github-release.md`, `checklist.md`.
 2. Claude fills the `[narrative]` marker in `post.bbcode` and `github-release.md` from the devlogs listed in `patch-notes.md`: player-facing, no IDs, no internal paths.
 3. The owner reads the drafts and `checklist.md`, sets the build live on `default` in Steamworks and publishes the post. No script sets `default` live.
-4. Once the owner says the build is live, Claude runs `pwsh tools/steam/release.ps1 promoted <ver>` (decision 0024; the owner can run it too). Inside Claude Code it first asks steamcmd which build is live on the default branch and refuses (exit 40, nothing recorded) unless it is this one. It refuses while a `[narrative]` marker is unfilled, scans the drafts for secrets, then records `default_live_utc`, makes the GitHub Release the Latest full release, and records a `steam-default` deployment.
+4. Once the owner says the build is live, Claude runs `pwsh tools/steam/release.ps1 promoted <ver>` (decision 0024; the owner can run it too), from `main` (exit 11 on any other branch). Inside Claude Code it first asks steamcmd which build is live on the default branch and refuses (exit 40, nothing recorded) unless it is this one. It refuses while a `[narrative]` marker is unfilled, scans the drafts for secrets, then records `default_live_utc`, makes the GitHub Release the Latest full release, and records a `steam-default` deployment. If the ledger commit or its push fails, the ledger change is undone and it can be run again.
 
 ## Cut a milestone
 
