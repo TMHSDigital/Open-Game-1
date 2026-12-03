@@ -81,7 +81,7 @@ RULES = [
     ("github-token",
      re.compile(r"\b(?P<s>github_pat_[A-Za-z0-9_]{20,})")),
     ("private-key",
-     re.compile(r"(?P<s>-----BEGIN [A-Z ]*PRIVATE KEY-----)")),
+     re.compile(r"(?P<s>-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----)")),
     ("aws-access-key",
      re.compile(r"\b(?P<s>AKIA[0-9A-Z]{16})\b")),
     ("valve-confidential",

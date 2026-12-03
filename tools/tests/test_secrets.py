@@ -433,6 +433,7 @@ FAKE_ID = "1234" + "567"
     "steamcmd +login some" + "builder +run_app_build x.vdf",  # og-secrets: allow
     "github_pat_" + "A1b2" * 8,
     "-----BEGIN OPENSSH " + "PRIVATE KEY-----",
+    "-----BEGIN PGP " + "PRIVATE KEY BLOCK-----",
     "AKIA" + "ABCDEFGHIJKLMNOP",
 ])
 def test_flags_leak_shapes_outside_assignments(line):
