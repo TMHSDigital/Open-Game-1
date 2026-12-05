@@ -12,9 +12,11 @@
 # Switches: -SkipPackage (reuse the last package), -Notes "text" (secret-scanned in gate 7).
 # -Branch exists only to be refused: anything but 'development' exits 40.
 # Test overrides: -BuildDir -LedgerPath -SteamCmd -SkipGitGates -NoGitHub -RepoDir -WorkDir -CheckCommand.
-# -SkipGitGates, -CheckCommand, -LedgerPath, -RepoDir and -NoGitHub are refused (exit 40) outside the
-# test harness: a real release runs every gate. So is a steamcmd that is a .ps1 script (the fake),
-# whether it comes from -SteamCmd, STEAMCMD_PATH or .env.
+# -SkipGitGates, -CheckCommand, -LedgerPath, -RepoDir, -NoGitHub, -WorkDir and -BuildDir are refused
+# (exit 40) outside the test harness, and inside it when aimed at this repo: a real release runs every
+# gate, in _scratch/steam, on a fresh package. So is a steamcmd that is a .ps1 script (the fake),
+# whether it comes from -SteamCmd, STEAMCMD_PATH or .env. -SteamCmd itself is allowed (an
+# alternative to STEAMCMD_PATH).
 #
 # Gate 11 runs after packaging: it starts the staged Shipping build once (-CSSmokeTest) and needs a
 # desktop session (it opens a small window).
@@ -273,9 +275,11 @@ function Get-SteamBranchInfo([string[]]$Lines) {
     for ($i = $open; $i -lt $text.Length; $i++) {
         $c = $text[$i]
         if ($c -eq '"') {
-            # A quoted string is skipped whole (a description may hold a brace); at the top it names a branch.
-            $end = $text.IndexOf('"', $i + 1)
-            if ($end -lt 0) { break }
+            # A quoted string is skipped whole (a description may hold a brace); at the top it names a
+            # branch. steamcmd writes a quote inside a value as \" (issue 117), so escapes are skipped.
+            $end = $i + 1
+            while ($end -lt $text.Length -and $text[$end] -ne '"') { if ($text[$end] -eq '\') { $end++ }; $end++ }
+            if ($end -ge $text.Length) { break }
             if ($depth -eq 1) { $name = $text.Substring($i + 1, $end - $i - 1) }
             $i = $end
         }
@@ -283,7 +287,9 @@ function Get-SteamBranchInfo([string[]]$Lines) {
         elseif ($c -eq '}') {
             if ($depth -eq 2 -and $name) {
                 $body = $text.Substring($start, $i - $start + 1)
-                # The branch's own keys only: drop nested blocks before looking.
+                # The branch's own keys only: drop nested blocks before looking. Braces inside quoted
+                # values (a description) are not blocks, so they go first.
+                $body = [regex]::Replace($body, '"(?:[^"\\]|\\.)*"', { param($q) $q.Value -replace '[{}]', '' })
                 while ($body -match '\{[^{}]*\{[^{}]*\}') { $body = $body -replace '(\{[^{}]*)\{[^{}]*\}', '$1' }
                 $build = if ($body -match '"buildid"\s*"(\d+)"') { $Matches[1] } else { '' }
                 $result[$name] = [pscustomobject]@{ BuildId = $build; Password = ($body -match '"pwdrequired"\s*"1"') }
@@ -338,7 +344,10 @@ function Invoke-Gh {
 }
 
 function Invoke-Gate([int]$N, [string]$Name, [scriptblock]$Check, [switch]$WarnOnly) {
-    $problem = & $Check
+    # A check that throws (a tool not on PATH, an unreadable file) is that gate failing, so the
+    # exit code still names the gate (issue 115).
+    try { $problem = & $Check }
+    catch { $problem = "the check itself failed: $($_.Exception.Message.Trim())" }
     if (-not $problem) { Write-Host "gate $N ok: $Name"; return }
     if ($WarnOnly) { Write-Warning "gate $N ($Name) would stop a real upload: $problem"; return }
     Stop-Release (10 + $N) "Gate $N failed ($Name): $problem"
@@ -569,7 +578,8 @@ function Invoke-UploadBuild($m, [string]$version, [string]$sha, [string]$staging
     $values = @{
         APP_ID       = [string]$env:STEAM_APPID
         DEPOT_ID     = [string]$env:STEAM_DEPOT_WIN
-        DESC         = $desc -replace '["\\{}]', ''
+        # One line, and nothing that could end the VDF string or open a block (issue 118).
+        DESC         = $desc -replace '["\\{}]', '' -replace '\p{Cc}+', ' '
         CONTENT_ROOT = ConvertTo-VdfPath $staging -Folder
         BUILD_OUTPUT = ConvertTo-VdfPath (Join-Path $WorkDir 'output') -Folder
         SETLIVE      = $(if ($m.RenderSetLive) { $Branch } else { '' })
@@ -762,6 +772,15 @@ function Invoke-Status {
         }
     }
 
+    # Gate 9's check, names only: the cheap way to see whether an upload has what it needs (issue 119).
+    Write-Host ''
+    $missing = @($RequiredEnvKeys | Where-Object { -not [Environment]::GetEnvironmentVariable($_) })
+    if ($missing.Count) { Write-Host "Steam env vars: missing $($missing -join ', '). Set them in .env (see .env.example)." }
+    else {
+        $idProblems = Test-SteamIds ([string]$env:STEAM_APPID) ([string]$env:STEAM_DEPOT_WIN)
+        Write-Host "Steam env vars: $(if ($idProblems.Count) { $idProblems -join ' ' } else { 'all set.' })"
+    }
+
     $open = @(Get-OpenChecklistItems (Join-Path $RepoDir 'docs\steam\SETUP-CHECKLIST.md'))
     Write-Host ''
     if ($open.Count) { foreach ($item in $open) { Write-Host "Open setup item: $item" } }
@@ -927,11 +946,14 @@ try {
 
     # The test overrides switch gates off, so they are refused unless the test harness is running
     # (it sets RELEASE_TEST_MODE) and, for the modes that call steamcmd, the fake is in use.
-    $testOnly = @('SkipGitGates', 'CheckCommand', 'LedgerPath', 'RepoDir', 'NoGitHub' | Where-Object { $PSBoundParameters.ContainsKey($_) })
+    # The harness always works in a throwaway fixture repo, so a test-only switch aimed at this
+    # script's own repo is refused even when RELEASE_TEST_MODE was left set in a shell (issue 116).
+    $testOnly = @('SkipGitGates', 'CheckCommand', 'LedgerPath', 'RepoDir', 'NoGitHub', 'WorkDir', 'BuildDir' | Where-Object { $PSBoundParameters.ContainsKey($_) })
     if ($testOnly) {
         $fake = (Split-Path -Leaf $SteamCmd) -eq 'fake-steamcmd.ps1'
-        if ($env:RELEASE_TEST_MODE -ne '1' -or ($Mode -in 'dev', 'upload-only', 'preview' -and -not $fake)) {
-            Stop-Release 40 "Refusing test-only switch(es) -$($testOnly -join ', -') outside tools/steam/test-release.ps1. A real release runs every gate."
+        $ownRepo = $RepoDir.TrimEnd('\', '/') -eq ([string]$RepoRoot).TrimEnd('\', '/')
+        if ($env:RELEASE_TEST_MODE -ne '1' -or $ownRepo -or ($Mode -in 'dev', 'upload-only', 'preview' -and -not $fake)) {
+            Stop-Release 40 "Refusing test-only switch(es) -$($testOnly -join ', -') outside tools/steam/test-release.ps1 (or aimed at this repo). A real release runs every gate."
         }
     }
     # A script as steamcmd is the test's fake (Get-SteamCmdLaunch runs it through pwsh). Outside the

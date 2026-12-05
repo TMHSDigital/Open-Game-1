@@ -61,6 +61,7 @@ New-Item -ItemType Directory -Force -Path $bin, (Join-Path $build 'CombatSimulat
 Set-Content (Join-Path $build 'CombatSimulator.exe') 'launcher'
 Set-Content (Join-Path $bin 'CombatSimulator-Win64-Shipping.exe') 'shipping'
 Set-Content (Join-Path $bin 'CombatSimulator-Win64-Shipping.pdb') 'pdb'
+Set-Content (Join-Path $bin 'CombatSimulator-Win64-Shipping.psym') 'psym'
 Set-Content (Join-Path $bin 'CombatSimulator.exe') 'STALE development exe'
 Set-Content (Join-Path $bin 'CombatSimulator.pdb') 'STALE development pdb'
 Set-Content (Join-Path $bin 'CombatSimulator-Win64-DebugGame.exe') 'STALE debuggame exe'
@@ -239,6 +240,10 @@ try {
     Check 'IDs: App ID 480 is refused' ((Test-SteamIds '480' '481').Count -gt 0)
     Check 'IDs: depot equal to app is refused' ((Test-SteamIds '1234560' '1234560').Count -gt 0)
     Check 'IDs: plausible IDs pass' ((Test-SteamIds '1234560' '1234561').Count -eq 0)
+    # steamcmd writes a quote inside a value as \" (issue 117): an escaped quote and a brace in a
+    # description must not shift the parser's depth.
+    $info = Get-SteamBranchInfo @('"branches"', '{', '"public"', '{', '"description" "say \"hi {\" there"', '"buildid" "4321"', '}', '"development"', '{', '"buildid" "5678"', '}', '}')
+    Check 'Branch parser: an escaped quote and a brace in a description do not hide a buildid' ($info.ContainsKey('public') -and $info['public'].BuildId -eq '4321' -and $info.ContainsKey('development') -and $info['development'].BuildId -eq '5678') ($info | ConvertTo-Json -Depth 3)
     Check 'BuildID parsed from steamcmd output' ((Get-BuildIdFromLog @('noise', 'Successfully finished AppID build (BuildID 4242).')) -eq '4242')
     Check 'No BuildID gives null' ($null -eq (Get-BuildIdFromLog @('noise only')))
     $cl = Join-Path $tmp 'checklist.md'
@@ -265,7 +270,7 @@ try {
     Copy-PackageToStaging -From $build -To $stage -Project 'CombatSimulator' | Out-Null
     $staged = @(Get-ChildItem -LiteralPath $stage -Recurse -File | ForEach-Object { [IO.Path]::GetRelativePath($stage, $_.FullName) })
     Check 'Staging keeps the launcher, Shipping exe, pak and dlls' (($staged -contains 'CombatSimulator.exe') -and ($staged -contains 'CombatSimulator\Binaries\Win64\CombatSimulator-Win64-Shipping.exe') -and ($staged -contains 'CombatSimulator\Content\Paks\CombatSimulator-Windows.pak') -and ($staged -contains 'CombatSimulator\Binaries\Win64\tbb12.dll')) ($staged -join "`n")
-    $leaked = @($staged | Where-Object { $_ -match '\.(pdb|log|sym|dmp)$' -or $_ -match '(^|\\)(Saved|Intermediate)\\' -or $_ -match 'steam_appid\.txt$' -or $_ -match '^Manifest_' -or $_ -eq 'CombatSimulator\Binaries\Win64\CombatSimulator.exe' -or $_ -match 'DebugGame' })
+    $leaked = @($staged | Where-Object { $_ -match '\.(pdb|log|sym|psym|dmp)$' -or $_ -match '(^|\\)(Saved|Intermediate)\\' -or $_ -match 'steam_appid\.txt$' -or $_ -match '^Manifest_' -or $_ -eq 'CombatSimulator\Binaries\Win64\CombatSimulator.exe' -or $_ -match 'DebugGame' })
     Check 'Stale archive files (Development exe, pdb, logs, Saved, Intermediate, steam_appid.txt, symbols) never reach staging' ($leaked.Count -eq 0) ($leaked -join "`n")
     $noShip = Join-Path $tmp 'noship'
     New-Item -ItemType Directory -Force -Path (Join-Path $noShip 'CombatSimulator\Binaries\Win64') | Out-Null
@@ -298,6 +303,12 @@ try {
 
     $r = Invoke-Release @('dev', '-NoGitHub', '-SkipGitGates') @{ UE_ROOT = $ue57 }
     Check 'Gate 4: wrong UE version exits 14' ($r.Code -eq 14) $r.Output
+    # A check that throws is still its gate failing (issue 115): a Build.version that is not JSON.
+    $ueBad = Join-Path $tmp 'uebad'
+    New-Item -ItemType Directory -Force -Path (Join-Path $ueBad 'Engine\Build') | Out-Null
+    Set-Content (Join-Path $ueBad 'Engine\Build\Build.version') 'not json {'
+    $r = Invoke-Release @('dev', '-NoGitHub', '-SkipGitGates') @{ UE_ROOT = $ueBad }
+    Check 'Gate 4: a check that throws (unreadable Build.version) exits 14, not 1' ($r.Code -eq 14 -and $r.Output -match 'Gate 4 failed') $r.Output
 
     $usedLedger = New-TempLedger @("| 0.1.1 | 11111 | $($fx.FirstSha) | 2026-11-20T10:00:00Z | | | | | |")
     $r = Invoke-Release @('dev', '-NoGitHub', '-SkipGitGates', '-LedgerPath', $usedLedger)
@@ -407,8 +418,8 @@ try {
     $depotText = if (Test-Path $depotVdf) { Get-Content $depotVdf -Raw } else { '' }
     Check 'VDF: no {{ placeholders left' ($appText -and $depotText -and $appText -notmatch '\{\{' -and $depotText -notmatch '\{\{')
     Check 'VDF: single backslashes only' ($appText -notmatch '\\\\' -and $depotText -notmatch '\\\\' -and $appText -match [regex]::Escape('"ContentRoot" "' + (Join-Path $fx.Work 'content') + '\"')) $appText
-    $excl = '*.pdb', '*.log', 'steam_appid.txt', 'Saved\*', 'Intermediate\*'
-    Check 'VDF: depot excludes *.pdb, *.log, steam_appid.txt, Saved\*, Intermediate\*' (@($excl | Where-Object { $depotText -notmatch [regex]::Escape("`"FileExclusion`" `"$_`"") }).Count -eq 0) $depotText
+    $excl = '*.pdb', '*.sym', '*.psym', '*.log', 'steam_appid.txt', 'Saved\*', 'Intermediate\*'
+    Check 'VDF: depot excludes *.pdb, *.sym, *.psym, *.log, steam_appid.txt, Saved\*, Intermediate\*' (@($excl | Where-Object { $depotText -notmatch [regex]::Escape("`"FileExclusion`" `"$_`"") }).Count -eq 0) $depotText
     Check 'VDF: IDs come from env, SetLive development, Preview 0' ($appText -match '"AppID" "1234560"' -and $depotText -match '"DepotID" "1234561"' -and $appText -match '"SetLive" "development"' -and $appText -match '"Preview" "0"') $appText  # og-secrets: allow (fake test IDs)
     Check 'dry-run prints the steamcmd line without the account name' ($r.Output -match '\+run_app_build' -and $r.Output -notmatch 'fake_builder') $r.Output
 
@@ -469,7 +480,7 @@ try {
     Invoke-Git $other config user.name 'Release Test' | Out-Null
     Invoke-Git $other config user.email 'release-test@example.com' | Out-Null
     Invoke-Git $other config commit.gpgsign false | Out-Null
-    Set-Content (Join-Path $other 'docs\devlog6-11-22-01-third.md') "# Third devlog`r`n"
+    Set-Content (Join-Path $other 'docs\devlog\2026-11-22-01-third.md') "# Third devlog`r`n"
     Invoke-Git $other add -A | Out-Null
     Invoke-Git $other commit -q -m 'docs: third' | Out-Null
     Invoke-Git $other push -q origin main | Out-Null
@@ -490,6 +501,16 @@ try {
     Check 'test-only switches are refused outside the test harness (exit 40)' ($r.Code -eq 40 -and $r.Output -match 'test-only') $r.Output
     $r = Invoke-Release @('dev', '-CheckCommand', $checkCmd, '-SteamCmd', (Join-Path $tmp 'steamcmd.exe')) -NoDefaults
     Check 'test-only switches are refused with a steamcmd that is not the fake (exit 40)' ($r.Code -eq 40 -and $r.Output -match 'test-only') $r.Output
+    # Issue 116. 'promote 9.9.9' fails fast on its own (exit 1, no build), so a guard that does not
+    # fire cannot run anything against the real repo here.
+    foreach ($sw in 'WorkDir', 'BuildDir') {
+        $r = Invoke-Release @('promote', '9.9.9', "-$sw", (Join-Path $tmp 'elsewhere')) @{ RELEASE_TEST_MODE = $null } -NoDefaults
+        Check "-$sw is refused outside the test harness (exit 40)" ($r.Code -eq 40 -and $r.Output -match "test-only switch\(es\) -$sw") $r.Output
+    }
+    $r = Invoke-Release @('promote', '9.9.9', '-SkipGitGates') -NoDefaults
+    Check 'test-only switches aimed at this repo are refused even with RELEASE_TEST_MODE set (exit 40)' ($r.Code -eq 40 -and $r.Output -match 'aimed at this repo') $r.Output
+    $r = Invoke-Release @('promote', '9.9.9', '-LedgerPath', (Join-Path $tmp 'x.md'), '-RepoDir', $realRoot) -NoDefaults
+    Check '-RepoDir naming this repo is refused too (exit 40)' ($r.Code -eq 40) $r.Output
     $r = Invoke-Release @('promoted', '0.0.1', '-SkipGitGates') @{ CLAUDECODE = '1' }
     Check "CLAUDECODE=1 'promoted' of a version not in the ledger records nothing" ($r.Code -ne 0) $r.Output
     Check 'Refusals made no ledger row and no gh calls' ((Get-LedgerRows $fx.Ledger).Count -eq 0 -and (Get-GhCalls).Count -eq 0)
@@ -611,6 +632,11 @@ try {
     Check 'status: a branch Steam leaves out is reported as such, not a mismatch' ($r.Code -eq 0 -and $r.Output -notmatch 'MISMATCH' -and $r.Output -match 'does not report this branch') $r.Output
     $r = Invoke-Release @('status') @{ FAKE_STEAMCMD_BRANCHES = 'public=98765+nested,development=98765+nested' }
     Check 'status: a nested block ahead of the buildid is read' ($r.Code -eq 0 -and $r.Output -notmatch 'MISMATCH' -and $r.Output -notmatch '\?  \(') $r.Output
+    $r = Invoke-Release @('status') @{ FAKE_STEAMCMD_BRANCHES = 'public=98765+quote,development=98765+quote' }
+    Check 'status: an escaped quote and a brace in a branch description are read (issue 117)' ($r.Code -eq 0 -and $r.Output -notmatch 'MISMATCH' -and $r.Output -notmatch '\?  \(') $r.Output
+    Check 'status: says the Steam env vars are all set' ($r.Output -match 'Steam env vars: all set') $r.Output
+    $r = Invoke-Release @('status') @{ STEAM_DEPOT_WIN = $null; FAKE_STEAMCMD_BRANCHES = 'public=98765,development=98765' }
+    Check 'status: names each missing Steam env var, never a value (issue 119)' ($r.Code -eq 0 -and $r.Output -match 'Steam env vars: missing STEAM_DEPOT_WIN\.' -and $r.Output -notmatch '1234560|fake_builder') $r.Output  # og-secrets: allow (fake test IDs)
     $r = Invoke-Release @('status') @{ FAKE_STEAMCMD_BRANCHES = 'development=98765' }
     Check 'status: the public branch missing is still a mismatch' ($r.Code -eq 0 -and $r.Output -match 'MISMATCH on default') $r.Output
     $statusLog = Join-Path $fx.Root 'status-args.log'
@@ -704,6 +730,10 @@ try {
     $r = Invoke-Release @('dry-run', '-Notes', 'x" "SetLive" "default" } {')
     $appText = (@(Get-Content (Join-Path $fx.Work 'app_build_run.vdf')) -notmatch '^\s*//') -join "`n"  # the template's comments name "default"
     Check '-Notes cannot add a key to the app VDF: one SetLive, development' ($r.Code -eq 0 -and [regex]::Matches($appText, '"SetLive"').Count -eq 1 -and $appText -match '"SetLive" "development"' -and $appText -notmatch '"default"' -and $appText -match '"Desc" "[^"\r\n]*x SetLive default[^"\r\n]*"') $appText
+
+    $r = Invoke-Release @('dry-run', '-Notes', "line one`nline two`ttabbed")
+    $appText = (@(Get-Content (Join-Path $fx.Work 'app_build_run.vdf')) -notmatch '^\s*//') -join "`n"
+    Check '-Notes line breaks and tabs become spaces in the VDF Desc (issue 118)' ($r.Code -eq 0 -and $appText -match '"Desc" "[^"\r\n]*line one line two tabbed"') $appText
 
     $r = Invoke-Release @('dev') @{ GH_FAIL = '1' }
     $remoteLedger = (Invoke-Git $fx.Remote show 'main:docs/steam/BUILDS.md') -join "`n"

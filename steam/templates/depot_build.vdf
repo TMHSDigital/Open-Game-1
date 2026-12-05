@@ -17,6 +17,7 @@
 	}
 	"FileExclusion" "*.pdb"
 	"FileExclusion" "*.sym"
+	"FileExclusion" "*.psym"
 	"FileExclusion" "*.debug"
 	"FileExclusion" "*.dmp"
 	"FileExclusion" "*.log"
