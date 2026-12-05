@@ -9,7 +9,9 @@
 #   pwsh tools/steam/release.ps1 promote <ver>      drafts the default-branch promotion into _release/<ver>/
 #   pwsh tools/steam/release.ps1 promoted <ver>     records a promotion the owner made in Steamworks
 #
-# Switches: -SkipPackage (reuse the last package), -Notes "text" (secret-scanned in gate 7).
+# Switches: -SkipPackage (reuse the last package; dev and upload-only refuse it, exit 40, unless the
+# package's stamp says it is a clean Shipping build of the commit being released), -Notes "text"
+# (secret-scanned in gate 7).
 # -Branch exists only to be refused: anything but 'development' exits 40.
 # Test overrides: -BuildDir -LedgerPath -SteamCmd -SkipGitGates -NoGitHub -RepoDir -WorkDir -CheckCommand.
 # -SkipGitGates, -CheckCommand, -LedgerPath, -RepoDir, -NoGitHub, -WorkDir and -BuildDir are refused
@@ -23,8 +25,11 @@
 #
 # Exit codes: 0 ok, 1 other error, 10+n gate n failed, 30 steamcmd error, 31 no BuildID,
 #             40 refused (a -Branch other than development, 'promoted' inside Claude Code for a
-#                build Steam does not show live on default, or a test-only switch outside the
-#                test harness).
+#                build Steam does not show live on default, a test-only switch outside the
+#                test harness, or dev/upload-only -SkipPackage with a package that is not a clean
+#                Shipping build of the commit being released).
+#             'promoted' uses gate 1's 11 off main and gate 3's 13 when local main is not exactly
+#             origin/main (ahead or behind), so its push carries only its ledger commit.
 #
 # Claude Code may run the development-branch steps (dev, upload-only, preview), and may record a
 # promotion (promoted) once steamcmd shows that build live on the default branch (decision 0024).
@@ -51,8 +56,8 @@ param(
     [switch]$NoGitHub,       # skips every gh call
     [string]$RepoDir,
     [string]$WorkDir,
-    [string]$CheckCommand    # replaces gates 6-8, gate 11 and the promoted draft scan with:
-                             # pwsh -File <CheckCommand> tests|secrets|assets|start (real command in $env:RELEASE_REAL_CHECK)
+    [string]$CheckCommand    # replaces gates 6-8, packaging, gate 11 and the promoted draft scan with:
+                             # pwsh -File <CheckCommand> tests|secrets|assets|package|start (real command in $env:RELEASE_REAL_CHECK)
 )
 
 Set-StrictMode -Version Latest
@@ -365,6 +370,20 @@ function Invoke-Check([string]$Gate, [string[]]$Command) {
     $LASTEXITCODE
 }
 
+# Packages a Shipping build (tools/ue/package.ps1, which also writes the package stamp) and returns
+# the packaged folder. Under -CheckCommand the test's fake does it: <CheckCommand> package.
+function Invoke-Package {
+    $command = @('pwsh', '-NoProfile', '-File', (Join-Path $PSScriptRoot '..\ue\package.ps1'), '-Config', 'Shipping')
+    if ($CheckCommand) {
+        $env:RELEASE_REAL_CHECK = ConvertTo-Json -InputObject @($command) -Compress
+        $command = @('pwsh', '-NoProfile', '-File', $CheckCommand, 'package')
+    }
+    $rest = @($command | Select-Object -Skip 1)
+    $out = & $command[0] @rest
+    if ($LASTEXITCODE -ne 0) { throw "Packaging failed (exit $LASTEXITCODE)." }
+    (@($out) | Where-Object { $_ } | Select-Object -Last 1).ToString().Trim()
+}
+
 # Masks the account name, SteamID, App ID and Depot ID in one line of steamcmd output. Everything
 # shown on the console or written to the log goes through this, so the values never reach a
 # terminal recording, an agent transcript or a pasted log line.
@@ -548,13 +567,17 @@ function Invoke-UploadBuild($m, [string]$version, [string]$sha, [string]$staging
     # --- Package and stage ---------------------------------------------------------------------
     if (-not $SkipPackage) {
         if ($BuildDir) { $env:CS_PACKAGE_DIR = $BuildDir }
-        $out = & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\ue\package.ps1') -Config Shipping
-        if ($LASTEXITCODE -ne 0) { throw "Packaging failed (exit $LASTEXITCODE)." }
-        $BuildDir = (@($out) | Where-Object { $_ } | Select-Object -Last 1).ToString().Trim()
+        $BuildDir = Invoke-Package
     }
     else {
+        # A reused package must be a clean Shipping build of the very commit being released, as its
+        # stamp says (tools/ue/package.ps1), or the ledger and the GitHub release would name a commit
+        # the build was not made from (issue 121). dev and upload-only bump first, so in practice
+        # they repackage; dry-run and preview only warn.
         if (-not $BuildDir) { $BuildDir = $PackageDir }
-        if ($realUpload) { Write-Warning "-SkipPackage: $BuildDir was packaged before the bump, so the game reports the previous ProjectVersion." }
+        $stampProblem = Test-PackageStamp $BuildDir $sha
+        if ($stampProblem -and $realUpload) { Stop-Release 40 "-SkipPackage refused: $stampProblem $Mode releases commit $($sha.Substring(0, 10)); run it without -SkipPackage." }
+        if ($stampProblem) { Write-Warning "-SkipPackage: $stampProblem" }
     }
     $stage = Copy-PackageToStaging -From $BuildDir -To $staging -Project $ProjectName
     Write-Host ("Staged {0} files ({1:N0} MB) from {2} into {3}; {4} excluded." -f $stage.Files, ($stage.Bytes / 1MB), $BuildDir, $staging, $stage.Skipped)
@@ -871,6 +894,14 @@ function Invoke-Promoted {
         # would publish that branch's commits on main. Same rule and exit code as gate 1.
         $onBranch = ((Invoke-Git rev-parse --abbrev-ref HEAD) | Out-String).Trim()
         if ($onBranch -ne 'main') { Stop-Release 11 "Not recording $Version as live on default: on '$onBranch'; the ledger is committed and pushed from main only. Nothing was recorded." }
+        # The push must carry the ledger commit and nothing else (issue 120): local main has to be
+        # exactly origin/main first. Same rule and exit code as gate 3.
+        & git -C $RepoDir fetch --quiet origin main 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) { Stop-Release 13 "Not recording $Version as live on default: could not fetch origin main. Nothing was recorded." }
+        $ahead = @(Invoke-Git rev-list 'origin/main..HEAD' | Where-Object { $_ })
+        if ($ahead.Count) { Stop-Release 13 "Not recording $Version as live on default: local main has $($ahead.Count) commit(s) that origin/main does not, and promoted pushes only its own ledger commit. Push them (or drop them) first. Nothing was recorded." }
+        $behind = @(Invoke-Git rev-list 'HEAD..origin/main' | Where-Object { $_ })
+        if ($behind.Count) { Stop-Release 13 "Not recording $Version as live on default: local main is $($behind.Count) commit(s) behind origin/main. Pull first. Nothing was recorded." }
     }
     $draft = Join-Path $RepoDir "_release\$Version"
     $notesFile = Join-Path $draft 'github-release.md'

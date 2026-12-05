@@ -19,7 +19,7 @@ function Check([string]$Name, [bool]$Condition, [string]$Detail = '') {
     else {
         $script:failures++
         Write-Host "FAIL $Name"
-        if ($Detail) { Write-Host ($Detail -split "`n" | Select-Object -Last 25 | ForEach-Object { "     | $_" } | Out-String) }
+        if ($Detail) { Write-Host ($Detail -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 25 | ForEach-Object { "     | $_" } | Out-String) }
     }
 }
 
@@ -76,13 +76,21 @@ Set-Content (Join-Path $build 'Manifest_NonUFSFiles_Win64.txt') 'manifest'
 Set-Content (Join-Path $build 'crashreporter.sym') 'symbols'
 Set-Content (Join-Path $build 'NOTICES.txt') 'notices'
 
-# Fake check command: gates 6 (tests), 7 (secrets), 8 (assets) and the promoted draft scan run
-# it with the check name. release.ps1 puts the real command in RELEASE_REAL_CHECK (JSON); with
+# Fake check command: gates 6 (tests), 7 (secrets), 8 (assets), packaging, gate 11 (start) and the
+# promoted draft scan run it with the check name. release.ps1 puts the real command in RELEASE_REAL_CHECK (JSON); with
 # FAKE_CHECK_REAL=<name> the fake runs that real command instead of pretending.
 $checkCmd = Join-Path $tmp 'fake-check.ps1'
 Set-Content $checkCmd @'
 param([string]$Name)
 if ($env:FAKE_CHECK_FAIL -eq $Name) { Write-Output "fake $Name check failed"; exit 1 }
+if ($Name -eq 'package') {
+    # Stands in for tools/ue/package.ps1: the fixture archive is the package; the stamp is written
+    # by the real env.ps1 code from the repo release.ps1 runs in (its current directory).
+    . $env:FAKE_ENV_PS1
+    Write-PackageStamp $env:CS_PACKAGE_DIR 'Shipping' (Get-SourceState (Get-Location).Path)
+    Write-Output $env:CS_PACKAGE_DIR
+    exit 0
+}
 if ($env:FAKE_CHECK_REAL -eq $Name) {
     $real = @($env:RELEASE_REAL_CHECK | ConvertFrom-Json)
     $exe = $real[0]; $rest = @($real | Select-Object -Skip 1)
@@ -156,6 +164,7 @@ function Invoke-Release([string[]]$Arguments, [hashtable]$EnvOverride = @{}, [sw
         FAKE_STEAMCMD_MODE = 'ok'; FAKE_STEAMCMD_BUILDID = '98765'; FAKE_STEAMCMD_BRANCHES = $null
         FAKE_CHECK_FAIL = $null; FAKE_CHECK_REAL = $null; FAKE_STEAMCMD_INFO = $null; FAKE_STEAMCMD_LOG = $null
         GH_RECORD = $script:fx.Record; GH_FAIL = $null; PATH = "$shimDir;$env:PATH"
+        FAKE_ENV_PS1 = (Join-Path $realRoot 'tools\ue\env.ps1'); CS_PACKAGE_DIR = $null
     }
     foreach ($k in $EnvOverride.Keys) { $envVars[$k] = $EnvOverride[$k] }
     $saved = @{}
@@ -166,7 +175,7 @@ function Invoke-Release([string[]]$Arguments, [hashtable]$EnvOverride = @{}, [sw
     $base = @()
     if (-not $NoDefaults) {
         $base = @('-RepoDir', $script:fx.Repo, '-WorkDir', $script:fx.Work, '-BuildDir', $build,
-            '-SteamCmd', $fakeSteamcmd, '-CheckCommand', $checkCmd, '-SkipPackage')
+            '-SteamCmd', $fakeSteamcmd, '-CheckCommand', $checkCmd)
     }
     try {
         $out = & pwsh -NoProfile -File $Script @Arguments @base 2>&1
@@ -192,6 +201,13 @@ function Get-LedgerRows([string]$Path) {
         }
     }
     , $rows
+}
+
+# The fixture archive's package stamp (tools/ue/package.ps1 writes the real one): $null removes it.
+$stampPath = "$build.stamp.json"
+function Set-Stamp([string]$Commit, [bool]$Dirty = $false, [string]$Config = 'Shipping') {
+    if (-not $Commit) { Remove-Item -LiteralPath $stampPath -ErrorAction SilentlyContinue; return }
+    [ordered]@{ commit = $Commit; dirty = $Dirty; config = $Config; packaged_utc = '2026-12-05T10:00:00Z' } | ConvertTo-Json | Set-Content -LiteralPath $stampPath
 }
 
 function New-TempLedger([string[]]$Rows) {
@@ -233,6 +249,22 @@ try {
 "@
     Check 'env.ps1: an editor opening this checkout''s uproject matches, any case or slash' ("$matcher" -match '^True,True,') "$matcher"
     Check 'env.ps1: an editor opening another checkout''s uproject, or no command line, does not' ("$matcher" -match ',False,False$') "$matcher"
+    # The package stamp (issue 121): Test-PackageStamp accepts only a clean Shipping build of the commit.
+    $sha40 = 'a' * 40; $other40 = 'b' * 40
+    $stampChecks = foreach ($case in @(
+            @{ Name = 'none' }, @{ Name = 'match'; Stamp = @{ commit = $sha40; dirty = $false; config = 'Shipping' } },
+            @{ Name = 'other'; Stamp = @{ commit = $other40; dirty = $false; config = 'Shipping' } },
+            @{ Name = 'dirty'; Stamp = @{ commit = $sha40; dirty = $true; config = 'Shipping' } },
+            @{ Name = 'devcfg'; Stamp = @{ commit = $sha40; dirty = $false; config = 'Development' } },
+            @{ Name = 'nofields'; Stamp = @{ note = 'x' } })) {
+        $dir = Join-Path $tmp "stamp-$($case.Name)\Windows"
+        if ($case.ContainsKey('Stamp')) { New-Item -ItemType Directory -Force -Path (Split-Path $dir) | Out-Null; $case.Stamp | ConvertTo-Json | Set-Content -LiteralPath "$dir.stamp.json" }
+        $out = & pwsh -NoProfile -Command ". '$envScript'; `$p = Test-PackageStamp '$dir' '$sha40'; if (`$p) { `$p } else { 'OK' }"
+        "$($case.Name)=$out"
+    }
+    $stampText = $stampChecks -join "`n"
+    Check 'Package stamp: a clean Shipping build of the commit is accepted' ($stampText -match '(?m)^match=OK$') $stampText
+    Check 'Package stamp: no stamp, another commit, a dirty tree, a Development build or a stamp without fields is refused' (@('none', 'other', 'dirty', 'devcfg', 'nofields' | Where-Object { $stampText -notmatch "(?m)^$_=(?!OK$)." }).Count -eq 0 -and $stampText -match 'none=.*no stamp' -and $stampText -match 'other=.*bbbbbbbbbb') $stampText
     Check 'Next version bumps the build number' ((Get-NextVersion '0.1.0') -eq '0.1.1')
 
     # Gate 11's start check on a real process (issue 39): no exe, and an exe that exits without a
@@ -393,6 +425,8 @@ try {
     Check 'dev commits and pushes the ledger row' ($remoteLedger -match '\| 0\.1\.1 \| 98765 \|')
     $bumpSha = (Invoke-Git $fx.Remote log -1 --format=%H 'main~1').Trim()
     Check 'ledger git_sha is the bump commit' ($remoteLedger -match [regex]::Escape($bumpSha))
+    $stampNow = if (Test-Path -LiteralPath $stampPath) { Get-Content -LiteralPath $stampPath -Raw } else { '' }
+    Check 'dev packages after the bump, and the package stamp names the bump commit (issue 121)' ($stampNow -match [regex]::Escape($bumpSha)) $stampNow
     Check 'tree is clean after a dev run' (-not (Invoke-Git $fx.Repo status --porcelain))
 
     # --- Ledger commit or push fails after a real upload ---------------------------------------
@@ -759,6 +793,52 @@ try {
     $liveBefore = Get-DefaultLive
     $r = Invoke-Release @('promoted', '0.1.1', '-NoGitHub')
     Check 'promoted a second time exits 1 and changes nothing' ($r.Code -eq 1 -and $r.Output -match 'already recorded' -and (Get-DefaultLive) -eq $liveBefore) $r.Output
+
+    # --- promoted pushes only its own ledger commit (issue 120) ------------------------------------
+    New-RecordedFixture
+    Invoke-Git $fx.Repo commit -q --allow-empty -m 'wip: local only, never pushed' | Out-Null
+    $remoteBefore = Get-RemoteMain
+    $r = Invoke-Release @('promoted', '0.1.1', '-NoGitHub')
+    Check 'promoted with local commits origin/main lacks exits 13, records and pushes nothing' ($r.Code -eq 13 -and $r.Output -match 'origin/main does not' -and -not (Get-DefaultLive) -and (Get-RemoteMain) -eq $remoteBefore) $r.Output
+    Invoke-Git $fx.Repo reset -q --hard 'HEAD~1' | Out-Null
+
+    $other = Join-Path $fx.Root 'other'
+    & git clone -q $fx.Remote $other 2>&1 | Out-Null
+    Invoke-Git $other config user.name 'Release Test' | Out-Null
+    Invoke-Git $other config user.email 'release-test@example.com' | Out-Null
+    Invoke-Git $other commit -q --allow-empty -m 'docs: someone else' | Out-Null
+    Invoke-Git $other push -q origin main | Out-Null
+    $remoteBefore = Get-RemoteMain
+    $r = Invoke-Release @('promoted', '0.1.1', '-NoGitHub')
+    Check 'promoted behind origin/main exits 13 (pull first) and records nothing' ($r.Code -eq 13 -and $r.Output -match 'Pull first' -and -not (Get-DefaultLive) -and (Get-RemoteMain) -eq $remoteBefore) $r.Output
+    Invoke-Git $fx.Repo pull -q --ff-only origin main | Out-Null
+    $r = Invoke-Release @('promoted', '0.1.1', '-NoGitHub')
+    $pushed = @(Invoke-Git $fx.Remote rev-list "$remoteBefore..main" | Where-Object { $_ })
+    $subject = ((Invoke-Git $fx.Remote log -1 --format=%s main) | Out-String).Trim()
+    Check 'promoted in step with origin/main pushes exactly one commit, its ledger row' ($r.Code -eq 0 -and $pushed.Count -eq 1 -and $subject -eq 'docs: record Steam build 0.1.1 live on default') ($r.Output + "`n" + $subject)
+
+    # --- -SkipPackage reuses a package only when its stamp names the released commit (issue 121) ----
+    New-Fixture | Out-Null
+    $ini = Join-Path $fx.Repo 'Game\Config\DefaultGame.ini'
+    $skipLog = Join-Path $fx.Root 'steamcmd-args-skip.log'
+    Set-Stamp $null
+    $r = Invoke-Release @('dev', '-NoGitHub', '-SkipPackage') @{ FAKE_STEAMCMD_LOG = $skipLog }
+    $headNow = ((Invoke-Git $fx.Repo rev-parse HEAD) | Out-String).Trim()
+    Check 'dev -SkipPackage with no package stamp exits 40 before steamcmd and undoes the bump' ($r.Code -eq 40 -and $r.Output -match 'no stamp' -and -not (Test-Path -LiteralPath $skipLog) -and $headNow -eq $fx.Head -and (Get-Content $ini -Raw) -match 'ProjectVersion=0\.1\.0' -and (Get-LedgerRows $fx.Ledger).Count -eq 0) $r.Output
+    Set-Stamp $fx.Head
+    $r = Invoke-Release @('dev', '-NoGitHub', '-SkipPackage') @{ FAKE_STEAMCMD_LOG = $skipLog }
+    $headNow = ((Invoke-Git $fx.Repo rev-parse HEAD) | Out-String).Trim()
+    Check 'dev -SkipPackage with a package built before the bump exits 40 and records nothing' ($r.Code -eq 40 -and $r.Output -match 'not from' -and -not (Test-Path -LiteralPath $skipLog) -and $headNow -eq $fx.Head -and (Get-LedgerRows $fx.Ledger).Count -eq 0) $r.Output
+    Set-Stamp $fx.Head -Dirty $true
+    $r = Invoke-Release @('upload-only', '-NoGitHub', '-SkipGitGates', '-SkipPackage') @{ FAKE_STEAMCMD_LOG = $skipLog }
+    Check 'upload-only -SkipPackage with a package built from a dirty tree exits 40' ($r.Code -eq 40 -and $r.Output -match 'uncommitted' -and -not (Test-Path -LiteralPath $skipLog)) $r.Output
+    Invoke-Git $fx.Repo checkout -q -- . | Out-Null
+    Set-Stamp $fx.Head
+    $r = Invoke-Release @('dev', '-NoGitHub', '-SkipGitGates', '-SkipPackage')
+    Check 'dev -SkipPackage with a clean Shipping stamp of the released commit uploads (no bump commit here)' ($r.Code -eq 0 -and (Get-Content $fx.Ledger -Raw) -match '\| 0\.1\.1 \| 98765 \|') $r.Output
+    Set-Stamp $null
+    $r = Invoke-Release @('dry-run', '-SkipPackage')
+    Check 'dry-run -SkipPackage without a stamp only warns' ($r.Code -eq 0 -and $r.Output -match '-SkipPackage: .*no stamp') $r.Output
 }
 finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
