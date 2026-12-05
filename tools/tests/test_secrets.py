@@ -459,7 +459,6 @@ def test_public_and_ordinary_steam_text_is_not_flagged(line):
 
 
 def test_local_values_are_flagged_in_any_form(monkeypatch):
-    from og import secrets
     monkeypatch.setenv("STEAM_BUILD_ACCOUNT", "zq" + "localacct")
     monkeypatch.setattr(og_secrets, "_local_rx", None)
     found = scan_text("uploaded by zq" + "localacct yesterday", "docs/x.md")
