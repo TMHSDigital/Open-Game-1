@@ -2,10 +2,12 @@
 
 #include "CSCharacter.h"
 #include "CSWeaponComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "TimerManager.h"
 #include "EngineUtils.h"
 
 namespace
@@ -249,13 +251,65 @@ void ACSWeapon::SetLoose(const FVector& Velocity)
 			RemoveTickPrerequisiteComponent(Old->GetMesh());
 		}
 	}
+	ACSCharacter* From = Holder.Get();
 	State = ECSWeaponState::Loose;
 	Holder = nullptr;
 	SetActorTickEnabled(false);
 	MeshComponent->SetCollisionProfileName(UCollisionProfile::PhysicsActor_ProfileName);
 	MeshComponent->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	UWorld* World = GetWorld();
+	if (World)
+	{
+		World->GetTimerManager().ClearTimer(ClearHolderTimer);
+	}
+	if (From && World)
+	{
+		// Out of a hand it starts inside the hand, arm and legs: pass through bodies until it is clear.
+		MeshComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+		MeshComponent->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
+		ClearingFrom = From;
+		ClearingSince = World->GetTimeSeconds();
+		World->GetTimerManager().SetTimer(ClearHolderTimer, this, &ACSWeapon::CheckClearOfHolder, ClearHolderCheckSeconds, true);
+	}
 	MeshComponent->SetSimulatePhysics(true);
 	MeshComponent->SetPhysicsLinearVelocity(Velocity);
+}
+
+bool ACSWeapon::IsClearOf(const FBox& Box, const FVector& CapsuleCentre, float Radius, float HalfHeight, float Margin)
+{
+	const FVector Closest = Box.GetClosestPointTo(CapsuleCentre);
+	const float Z = FMath::Clamp<float>(Closest.Z, CapsuleCentre.Z - HalfHeight + Radius, CapsuleCentre.Z + HalfHeight - Radius);
+	const FVector Axis(CapsuleCentre.X, CapsuleCentre.Y, Z);
+	// Clear when the box's nearest point to the capsule's axis is outside the capsule by Margin.
+	return FVector::Dist(Box.GetClosestPointTo(Axis), Axis) > Radius + Margin;
+}
+
+void ACSWeapon::CheckClearOfHolder()
+{
+	const UWorld* World = GetWorld();
+	const ACSCharacter* From = ClearingFrom.Get();
+	const UCapsuleComponent* Capsule = From ? From->GetCapsuleComponent() : nullptr;
+	const bool bTimedOut = !World || World->GetTimeSeconds() - ClearingSince > ClearHolderMaxSeconds;
+	if (State != ECSWeaponState::Loose || !Capsule || bTimedOut
+		|| IsClearOf(MeshComponent->Bounds.GetBox(), Capsule->GetComponentLocation(), Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight(), 10.f))
+	{
+		RestoreBodyCollision();
+	}
+}
+
+void ACSWeapon::RestoreBodyCollision()
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(ClearHolderTimer);
+	}
+	ClearHolderTimer.Invalidate();
+	ClearingFrom = nullptr;
+	if (State == ECSWeaponState::Loose)
+	{
+		MeshComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+		MeshComponent->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
+	}
 }
 
 void ACSWeapon::FollowHolder()

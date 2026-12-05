@@ -132,6 +132,21 @@ public:
 	void SetStowed(ACSCharacter* InHolder);
 	void SetLoose(const FVector& Velocity);
 
+	/**
+	 * A weapon let go from a hand passes through bodies (capsules and physics bodies) until it is
+	 * clear of the fighter that let it go, or ClearHolderMaxSeconds at most. Let go at the grip it
+	 * starts inside the hand, arm and legs, and the physics would push it out hard enough to throw it
+	 * metres away. Checked every ClearHolderCheckSeconds.
+	 */
+	static constexpr float ClearHolderMaxSeconds = 10.f;
+	static constexpr float ClearHolderCheckSeconds = 0.05f;
+
+	/** Whether a box (a weapon's bounds) is clear of a fighter's capsule, by Margin cm. */
+	static bool IsClearOf(const FBox& Box, const FVector& CapsuleCentre, float Radius, float HalfHeight, float Margin);
+
+	/** Whether this loose weapon still passes through bodies after leaving a hand, until it is clear of the fighter. */
+	bool IsClearingHolder() const { return ClearHolderTimer.IsValid(); }
+
 	virtual void Tick(float DeltaSeconds) override;
 
 protected:
@@ -150,4 +165,9 @@ private:
 	/** Spawned at runtime (destroyed on a reset), not placed in a map (sent home). */
 	bool bSpawned = false;
 	FTransform Home;
+	FTimerHandle ClearHolderTimer;
+	TWeakObjectPtr<ACSCharacter> ClearingFrom;
+	double ClearingSince = 0.0;
+	void CheckClearOfHolder();
+	void RestoreBodyCollision();
 };
