@@ -226,6 +226,12 @@ void UCSPhysicsBodyComponent::SetState(ECSBodyState NewState)
 		BaseOverride = 0.f;
 		AppliedOverride = -1.f;
 	}
+	else if (Old == ECSBodyState::Hit)
+	{
+		// The last Hit frame left the struck bodies at their reeling weight; the next ApplyOverride
+		// must rewrite the whole chain even though the weight asked for is the same (issue #133).
+		AppliedOverride = -1.f;
+	}
 	OnStateChanged.Broadcast(Old, NewState);
 }
 
@@ -541,13 +547,14 @@ void UCSPhysicsBodyComponent::EnterRagdoll()
 
 void UCSPhysicsBodyComponent::HandleTuningApplied()
 {
-	// The character replaced its tuning (a reload, a tuning change): write the new values now. A hit
-	// and a recovery rewrite the motors every frame anyway.
+	// The character replaced its tuning (a reload, a tuning change): write the new values now. A
+	// recovery rewrites the motors every frame anyway; a hit rewrites only the struck chains (#49), so
+	// in a hit the rest are written here too, each still blended with its hit (ApplyMotorTo, #133).
 	if (!HasPhysicsBody())
 	{
 		return;
 	}
-	if (State == ECSBodyState::Normal)
+	if (State == ECSBodyState::Normal || State == ECSBodyState::Hit)
 	{
 		ApplyMotors();
 	}
@@ -1219,6 +1226,7 @@ ECSContactResult UCSPhysicsBodyComponent::ReceiveContact(AActor* OtherActor, FNa
 	ECSContactResult Result = ECSContactResult::Ignored;
 	// Read before the hit: a hit that knocks the character down is still the last hit.
 	const bool bWasRagdoll = State == ECSBodyState::Ragdoll;
+	const bool bWasRecovering = State == ECSBodyState::Recovering;
 	const bool bRagdolls = Change.Size() >= T.RagdollImpulseThreshold;
 	if (State == ECSBodyState::Ragdoll)
 	{
@@ -1250,7 +1258,8 @@ ECSContactResult UCSPhysicsBodyComponent::ReceiveContact(AActor* OtherActor, FNa
 		if (Absorbed > 0.f && Guard)
 		{
 			Guard->NoteUnderGuard();
-			if (UCSStaminaComponent* Stamina = State != ECSBodyState::Recovering ? Character->GetStamina() : nullptr)
+			// The state before the hit: the impulse above may already have knocked it down (#133).
+			if (UCSStaminaComponent* Stamina = !bWasRecovering ? Character->GetStamina() : nullptr)
 			{
 				Stamina->Spend(float((Full - Change).Size()) * T.BlockStaminaCost);
 			}

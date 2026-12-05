@@ -7,4 +7,6 @@ https://creativecommons.org/publicdomain/zero/1.0/
 
 The source listing states: "Collection of 21 unique 3D melee weapons, all offered
 under a CC0 public domain license." Checked at the source on 2026-12-05.
-Files are unmodified from the original MeleeWeaponsPack.rar download.
+The pack's source files (<Name>/<Name>.fbx and its textures) are unmodified from the
+original MeleeWeaponsPack.rar download. <Name>/SM_Weapon_<Name>.fbx, export_weapons.py and
+weapons.json are this project's own, made from them.

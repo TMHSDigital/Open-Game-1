@@ -48,6 +48,10 @@ Graph only: with the environment variable CS_ANIM_GRAPH_ONLY=1 the script rebuil
 animation Blueprint's graph from the assets that are already there (after a change to
 UCSAnimGraphBuilder, for example). It needs no pack and touches no clip, blend space or stride table.
 
+Stance strides only: with CS_ANIM_STANCE_STRIDE_ONLY=1 the script rewrites only the shuffle rows of
+StanceStride and StanceSideStride from strikes.json (after a change to the shuffles' stride speed).
+It needs no pack either.
+
 Safe to rerun: clips are reimported and retargeted over the old ones, the IK Rigs and retargeter
 are rebuilt, the blend spaces refilled and the AnimGraph rebuilt.
 
@@ -485,7 +489,33 @@ def graph_only():
     log("graph rebuilt")
 
 
+def stance_stride_only():
+    """Rewrites the shuffle rows of StanceStride and StanceSideStride from strikes.json, keeping the
+    other rows (stance idle, the retargeted jog) as they are. For a change to a shuffle's stride
+    speed alone (issue #129): needs no pack and touches no clip or blend space."""
+    abp = unreal.load_asset(BASE + "/" + ABP)
+    if abp is None:
+        fail("no %s/%s; run the script without CS_ANIM_STANCE_STRIDE_ONLY first" % (BASE, ABP))
+    meta = json.load(open(os.path.join(REPO, "Art", "Characters", "Base", "Strikes", "strikes.json"), encoding="utf-8"))
+    defaults = unreal.get_default_object(abp.generated_class())
+    for prop, clip in (("stance_stride", "A_Stance_Shuffle"), ("stance_side_stride", "A_Stance_ShuffleSide")):
+        rows = list(defaults.get_editor_property(prop))
+        if len(rows) < 2:
+            fail("%s has %d rows; run the script without CS_ANIM_STANCE_STRIDE_ONLY first" % (prop, len(rows)))
+        speed = float(meta[clip]["stride_cm_s"])
+        if speed <= 0.0:
+            fail("strikes.json gives %s no stride speed" % clip)
+        rows[1] = unreal.CSStrideSample(stride_speed=speed, seconds=rows[1].get_editor_property("seconds"))
+        defaults.set_editor_property(prop, rows)
+        log("%s: %s" % (prop, ", ".join("%.2f cm/s over %.2f s" % (r.get_editor_property("stride_speed"), r.get_editor_property("seconds")) for r in rows)))
+    abp.modify()
+    save(abp)
+    log("stance strides rewritten")
+
+
 if os.environ.get("CS_ANIM_GRAPH_ONLY") == "1":
     graph_only()
+elif os.environ.get("CS_ANIM_STANCE_STRIDE_ONLY") == "1":
+    stance_stride_only()
 else:
     main()

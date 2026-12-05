@@ -13,7 +13,7 @@
     "seconds": 0.4,
     "active": null,
     "loop": true,
-    "stride_cm_s": 75.0,
+    "stride_cm_s": 117.19,
     "checks": {},
     "keys_sha1": "9e968c240d1c043aa935edbe78e793ae275710a6"
   },
@@ -22,7 +22,7 @@
     "seconds": 0.4,
     "active": null,
     "loop": true,
-    "stride_cm_s": 75.0,
+    "stride_cm_s": 117.19,
     "checks": {},
     "keys_sha1": "10c2a0c965a9ef87745cc6aaa08813e02b3d14db"
   },
