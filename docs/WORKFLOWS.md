@@ -41,6 +41,14 @@ Skills: `blender-to-unreal-export`, and `asset-import` for anything not made fro
 6. Verify the size against the mannequin in a level; add a capture camera with the `capture` skill if the asset should show in the devlog.
 7. Commit `.blend`, `.fbx` and `.uasset` files (tracked through Git LFS) and let the pre-commit hook scan them (or run `og secrets --staged` yourself before committing).
 
+Weapons (decisions 0028, 0029) are scripted end to end instead:
+
+1. `pwsh tools/blender/run.ps1 -Script Art/ThirdParty/MeleeWeaponsPack/export_weapons.py -- [--render DIR]` puts each weapon's pivot at its grip (the thinner end of its long axis, 7 cm in) with the head along +X, exports `SM_Weapon_<Name>.fbx` next to the pack's source and writes `weapons.json` (length, striking part). `--render` writes a top view of each to check the grip end.
+2. `UnrealEditor-Cmd ... -run=pythonscript -script=Game/Content/Python/import_weapons.py` imports them to `/Game/ThirdParty/MeleeWeaponsPack/<Name>/` with a material instance of `M_Weapon` and one box collision (the Interchange importer does not read `UCX_` hulls). `FCSWeaponData::All` in `CSWeapon.cpp` lists them; a new weapon is a row there.
+3. The weapon swings are built with the strikes: `extract_mocap.py` cuts `swing_fore` and `swing_back` from CMU take 02_08, and `build_strikes.py --render DIR --weapon <SM_Weapon_X.fbx>` previews them with a weapon in hand.
+
+After adding a C++ file, delete `Game/Intermediate/Build/Win64/x64/CombatSimulatorEditor/Development/Makefile.bin` before `tools/ue/build.ps1`: on this drive adding a file does not change its folder's time, so UnrealBuildTool thinks the target is up to date and leaves the file out.
+
 ## Tune character movement
 
 Plugin: `Game/Plugins/CSCharacter/`. Tuning asset: `Game/Content/Characters/Base/DA_MovementTuning` (a `UCSMovementTuning` data asset). Tools: the Unreal editor; no MCP server is needed.

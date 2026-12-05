@@ -23,6 +23,7 @@
 #include "CSWeaponComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "EngineUtils.h"
+#include "Settings/ProjectPackagingSettings.h"
 
 namespace CSWeaponTests
 {
@@ -762,6 +763,24 @@ bool FCSWeaponsScenarioTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("There is a weapon play-test scenario"), UCSPlaytestRunner::ScenarioNames().Contains(TEXT("weapon")));
 	const TArray<FCSPlaytestStep> Steps = UCSPlaytestRunner::BuildScenario(TEXT("weapon"));
 	TestTrue(TEXT("It has its steps"), Steps.Num() >= 6);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSWeaponsCookedTest, "CombatSimulator.CS.Weapons.MeshesAreCooked", CSWeaponTests::TestFlags)
+bool FCSWeaponsCookedTest::RunTest(const FString& Parameters)
+{
+	// The weapons' meshes are soft paths built in code (FCSWeaponData::All): only a folder in
+	// DirectoriesToAlwaysCook puts them in a packaged build.
+	const TArray<FDirectoryPath>& AlwaysCooked = GetDefault<UProjectPackagingSettings>()->DirectoriesToAlwaysCook;
+	for (const FCSWeaponData& W : FCSWeaponData::All())
+	{
+		const FString Package = W.Mesh.GetLongPackageName();
+		const bool bCooked = AlwaysCooked.ContainsByPredicate([&Package](const FDirectoryPath& Dir)
+		{
+			return Package.StartsWith(Dir.Path.EndsWith(TEXT("/")) ? Dir.Path : Dir.Path + TEXT("/"));
+		});
+		TestTrue(FString::Printf(TEXT("%s is in a DirectoriesToAlwaysCook folder (DefaultGame.ini)"), *Package), bCooked);
+	}
 	return true;
 }
 

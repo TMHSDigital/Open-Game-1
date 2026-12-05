@@ -41,17 +41,18 @@ It is an early prototype, made by one developer, and every design decision, work
 
 | | |
 |---|---|
-| **Phase** | Early prototype. Movement, a physics body that staggers and falls, simulation runs, five strikes (jab, straight, two hooks, a kick), a block and a dodge, stamina, and an opponent that fights back. Realistic bodies (decision 0021), motion-captured jab and cross, stand-in walking and running clips. |
+| **Phase** | Early prototype. Movement, a physics body that staggers and falls, simulation runs, five strikes (jab, straight, two hooks, a kick), a block and a dodge, stamina, an opponent that fights back, and six blunt weapons to swing. Realistic bodies (decision 0021), motion-captured jab and cross, stand-in walking and running clips. |
 | **Engine** | Unreal Engine 5.8, C++ project in [`Game/`](Game/): a start plane, a movement gym and a capture stage |
-| **Latest block** | [Decision 0028](docs/decisions/0028-the-next-block-is-a-first-blunt-one-handed-melee-weapon.md): the next block is a first blunt one-handed melee weapon |
+| **Latest block** | [Decision 0029](docs/decisions/0029-weapons-are-given-by-the-run-drawn-and-put-away-or-picked-up.md): weapons are given by the run, drawn and put away, or picked up, and never knocked loose |
 | **Steam** | Build 0.1.26 is live on the private development branch; build 0.1.23 is live on the default branch (promoted 2026-11-28); the game is not publicly available yet ([setup checklist](docs/steam/SETUP-CHECKLIST.md), [build history](https://tmhsdigital.github.io/Open-Game-1/builds.html)) |
-| **Latest devlog** | [The first melee weapon is decided and six blunt weapons are imported](docs/devlog/2026-12-05-01-open-the-first-melee-weapon-decision-and.md) |
+| **Latest devlog** | [Weapons in the game: six blunt weapons to hold, swing, put away, pick up and drop](docs/devlog/2026-12-05-02-put-the-first-blunt-one-handed-weapon-in.md) |
 
 ## In the build
 
 - Fighters stand in an orthodox guard (left hand and foot forward, hands at the face) when an opponent is near. They move in it with short shuffle steps (lead foot first, rear foot after), played backward when backing off, and step sideways to circle, at footwork speed (at most 200 cm/s close to an opponent). The guard holds through the footwork, and the high guard puts the forearms in front of the face.
 - Strikes are authored clips. The jab and the cross are motion-captured (a boxer from the CMU motion capture database, decision 0023) and steered onto the target; the rest are keyframed. The jab snaps out from the guard with the weight shifting into it, the cross turns the hips and pivots the rear heel, the hooks swing the elbow up level with the torso turned, and the kick chambers the knee and drives the foot out. A punch thrown while walking is thrown with the upper body while the legs keep walking.
 - A hit shows on the part it struck while the rest keeps its guard: a clean shot to the head snaps it back and rocks the body. Every hit is heard (a heavier sound for a bigger hit, a dull one on the guard), shakes the camera and freezes the world for an instant, longer for a bigger one.
+- Six blunt one-handed weapons (decisions 0028 and 0029): a rusty pipe, a nail bat, a hammer, a crowbar, a tire iron and a police baton (CC0 models by 3dmodelscc0). Held in the right hand, the attack key swings a forehand, and pressed again a backhand: level swings cut from motion-captured swordplay (CMU) and played twice as fast. The whole weapon past the fist can hit, harder than a punch, and its hits stagger, knock down and bruise like any other; a guard takes them by its height. E puts the weapon away at the right hip (you fight bare-handed) and draws it again, or picks up a weapon lying in reach in front (dropping the one you carry); holding E, or G, drops it. A weapon never comes loose on its own, even on a knockdown. The Run tab gives you and the fighting dummies a weapon and lays weapons on the floor; the movement gym has all six beside the start.
 - Every hit that lands bruises the body part it struck: the part darkens toward red, then purple, as hits add up, and stays bruised until the reset (Settings, Show bruises, hides it).
 - Every fighter is a realistic, athletic 180 cm human, generated with MakeHuman and fitted to the game's skeleton (decision 0022). It has no skin, eyes or hair yet. Its walking and running still come from stand-in clips until motion capture replaces them (decision 0023); the jab and the cross already have.
 - You move with weight: walk, jog, a sprint that builds up, crouch and jump, in first or third person on one key. The upper body is simulated, so hits stagger it, big ones knock it down, and it gets back up on its own.
@@ -69,6 +70,9 @@ It is an early prototype, made by one developer, and every design decision, work
 | Jab, then straight (a one-two) | Left mouse | Right trigger |
 | Hook | Left mouse while moving left or right near an opponent | Right trigger with the left stick sideways |
 | Kick | F | RB / right shoulder |
+| Swing (holding a weapon): forehand, then backhand | Left mouse | Right trigger |
+| Pick up a weapon in reach, or draw or put away your own (tap) | E | Y / top face button |
+| Drop the weapon | G, or hold E | Hold Y |
 | Block (hold): high guard standing, body guard crouched | Right mouse | Left trigger |
 | Dodge | Q | X / left face button |
 | Jump, sprint, walk, crouch | Space, Left Shift, Left Alt, Left Ctrl | A, L3, LB, B |
