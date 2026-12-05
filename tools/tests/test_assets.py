@@ -135,6 +135,12 @@ def test_credits_generated_from_rows():
     assert out.endswith("\n")
 
 
+def test_credits_keep_the_spdx_id_case():
+    # Issue 126: a LicenseRef id was published upper-cased as LICENSEREF-CMU-MOCAP.
+    out = render_credits([row(id="m", credit="Mocap", license="LicenseRef-CMU-Mocap")])
+    assert "## LicenseRef-CMU-Mocap" in out and "LICENSEREF" not in out
+
+
 def test_credits_zero_rows():
     out = render_credits([])
     assert out.startswith("# Credits")

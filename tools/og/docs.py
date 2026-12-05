@@ -19,7 +19,8 @@ _EXTERNAL = re.compile(r"(?:[a-z][a-z0-9+.-]*:|#|/)", re.I)
 _BUILD_ROW = re.compile(r"^\|\s*(\d+\.\d+\.\d+)\s*\|")
 DEV_PHRASE = "is live on the private development branch"
 _DEVLOG = re.compile(r"docs/devlog/(\d{4}-\d{2}-\d{2}-\d{2})-[^/]+\.md$")
-DOCS = ("README.md", "docs/WORKFLOWS.md", "docs/TOOLS.md", "docs/systems/README.md")
+DOCS = ("README.md", "docs/WORKFLOWS.md", "docs/TOOLS.md", "docs/OPEN-DECISIONS.md",
+        "docs/systems/README.md")
 
 
 def newest_decision(repo: Path) -> str | None:

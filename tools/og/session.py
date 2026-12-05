@@ -597,7 +597,7 @@ def add_parser(sub) -> None:
     p = sub.add_parser("session", help="devlog session routine")
     p.set_defaults(func=_run_session)
     ss = p.add_subparsers(dest="action", required=True)
-    s = ss.add_parser("start", help="open a session and create its devlog entry")
+    s = ss.add_parser("start", help="open a session (its devlog entry is written by `end`)")
     s.add_argument("goal")
     s.add_argument("--commit", action="store_true",
                    help="also create an empty 'Session-Start: <id>' commit")
