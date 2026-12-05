@@ -117,7 +117,7 @@ flowchart LR
 - A work session ends with a devlog entry, fixed-camera stills of the current build and, when recorded, a short clip. It cannot end until the docs are up to date: the README's status names the newest decision, build and devlog entry, and a session that changed code changed the docs too. Anything captured from the desktop is checked for secrets before it can be published.
 - Changes to how the game plays are checked on a recording. The game plays itself through scripted scenarios (moving, the combat stance, punches, every strike, stamina, knockdowns, a fight) with a camera that frames the whole body, and logs what happened. A script records it and cuts a clip, a contact sheet and a summary for each segment, so a change is judged by watching it, not only by tests.
 - Releases are gated: one local command checks the tree, runs the tests, scans for secrets, packages a Shipping build, uploads it to Steam's password-protected `development` branch and records it. Promotion to the public `default` branch is always done by hand in Steamworks.
-- Nothing private gets in. A secrets scanner runs before every commit (through the commit hook, see [Setting up a clone](#setting-up-a-clone)), in CI and before every release. Steam App and Depot IDs, keys, account names, unpublished release notes and Steamworks partner-page screenshots never enter the repository.
+- Nothing private gets in. A secrets scanner runs before every commit (through the commit hook, see [Setting up a clone](#setting-up-a-clone)), in CI and before every release; it opens archives to scan what is inside, and every commit's author and committer email must be a noreply address. Steam App and Depot IDs, keys, account names, unpublished release notes and Steamworks partner-page screenshots never enter the repository.
 - Third-party assets are license-checked. Each one is recorded in a ledger with its source and license; anything non-commercial, no-derivatives, share-alike or GPL-family is refused, and [`CREDITS.md`](CREDITS.md) is generated from the ledger.
 
 The details, step by step: [`docs/WORKFLOWS.md`](docs/WORKFLOWS.md). The tools behind them: [`docs/TOOLS.md`](docs/TOOLS.md).
@@ -177,7 +177,7 @@ site/             Devlog site templates
 The project is developed on Windows. A fresh clone needs these steps once; the second one matters most, because without it commits are not scanned before they are made:
 
 1. Install [Git LFS](https://git-lfs.com/) and run `git lfs install` (models, maps and Unreal assets are LFS files).
-2. Enable the commit hooks: `git config core.hooksPath tools/hooks`. They run the secrets scan, the asset license check and the decisions check on every commit, scan the commit message for secrets, and carry the Git LFS hooks.
+2. Enable the commit hooks: `git config core.hooksPath tools/hooks`. They run the secrets scan, the asset license check and the decisions check on every commit, scan the commit message for secrets, refuse a commit whose author or committer email is not a GitHub noreply address, and carry the Git LFS hooks.
 3. Install [uv](https://docs.astral.sh/uv/) and PowerShell 7. Check the tooling with `uv run --project tools pytest tools/tests -q` and `pwsh tools/steam/test-release.ps1`.
 4. To build the game: Unreal Engine 5.8 (set `UE_ROOT`, as an environment variable or in `.env`, if it is not in the default location, see [`docs/TOOLS.md`](docs/TOOLS.md)) and Blender for the character build.
 5. Steam uploads read their IDs from a local `.env` (copy `.env.example`); that file is never committed.

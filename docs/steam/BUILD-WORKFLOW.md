@@ -29,7 +29,7 @@ Claude Code runs the development-branch steps (`dev`, `upload-only`, `preview`) 
 | `upload-only` | the same, with SetLive blank and no deployment. Used for the first build, before the `development` branch exists |
 | `dry-run` | gates, package, stage, start check (gate 11) and VDF; prints the steamcmd line. Does not bump the version. Git gates 1 to 3 only warn, so you can dry-run before committing |
 | `preview` | like `dry-run`, then steamcmd with `"Preview" "1"`: Steam checks the build and writes logs and a manifest, nothing is uploaded |
-| `status` | the ledger versus Steam's real branch state (steamcmd `app_info_print` with `+@NoPromptForPassword 1`), plus the open setup checklist items. If steamcmd fails or prints no branches block, it reports "Steam state: unknown" instead of a mismatch. steamcmd leaves the password-protected `development` branch out of `app_info_print` (or shows it without a build), so that row reads `?` with the reason, not MISMATCH: check the development build in the Steam client. The public branch is always compared |
+| `status` | the ledger versus Steam's real branch state (steamcmd `app_info_print` with `+@NoPromptForPassword 1`), plus the open setup checklist items. If steamcmd fails or prints no branches block, it reports "Steam state: unknown" instead of a mismatch. steamcmd leaves the password-protected `development` branch out of `app_info_print` (or shows it without a build), so that row reads `?` with the reason, not MISMATCH: check the development build in the Steam client. The public branch is always compared. Last, a `Steam env vars:` line runs gate 9's check by name only: it says all set, names the missing variables, or says the IDs are malformed, and never prints a value |
 | `promote <ver>` | drafts the promotion into the gitignored `_release/<ver>/`: `post.bbcode`, `patch-notes.md`, `github-release.md`, `checklist.md`. Changes nothing on Steam or in tracked files |
 | `promoted <ver>` | after the owner set the build live on `default` and published the post: secret-scans every file in `_release/<ver>/` (a finding exits 1 with nothing recorded), then sets `default_live_utc` in the ledger, stamps the previous default build as replaced, turns the GitHub prerelease into a full release marked Latest with the published text, records a `steam-default` deployment. Run from `main` only (exit 11 otherwise, as gate 1): the ledger commit is pushed to `main`. If that commit or its push fails, the ledger change is undone and the run exits 1, so it can be run again |
 
@@ -63,12 +63,12 @@ Gates 6 to 8 run `uv run --locked`, as the hooks and CI do: a `tools/uv.lock` th
 |---|---|
 | 0 | ok |
 | 1 | any other error (bad arguments, packaging failed, a secret in the `_release/<ver>/` draft on `promoted`, a GitHub step failed after the upload, the version bump could not be committed, the ledger commit or push failed on `promoted`). If the ledger commit or push fails after a real upload, the message says "Upload done as BuildID N; do not re-run": commit and push `docs/steam/BUILDS.md` by hand |
-| 11 to 21 | gate `code - 10` failed. 11 is also `promoted` run from a branch other than `main` |
-| 30 | steamcmd error: non-zero exit, or any `ERROR!` line even when the exit code is 0 |
+| 11 to 21 | gate `code - 10` failed, including a gate whose check itself threw (a tool not on `PATH`, an unreadable file) (#115). 11 is also `promoted` run from a branch other than `main` |
+| 30 | steamcmd error: non-zero exit, or any `ERROR!` line even when the exit code is 0. If steamcmd had already printed a BuildID, the build may exist on Steam, so the `chore: release <ver>` bump commit is kept and pushed (the message says so, or says to push it by hand if the push failed); otherwise the bump is undone |
 | 31 | steamcmd printed no BuildID |
-| 40 | refused: a `-Branch` other than `development` (including `default`, `Default`, ` default`, `public`), `promoted` inside Claude Code (`CLAUDECODE` set) for a build steamcmd does not show live on the default branch, or a test-only switch (`-SkipGitGates`, `-CheckCommand`, `-LedgerPath`, `-RepoDir`, `-NoGitHub`) outside `tools/steam/test-release.ps1`, or a steamcmd that is a `.ps1` script (from `-SteamCmd`, `STEAMCMD_PATH` or `.env`) outside it |
+| 40 | refused: a `-Branch` other than `development` (including `default`, `Default`, ` default`, `public`), `promoted` inside Claude Code (`CLAUDECODE` set) for a build steamcmd does not show live on the default branch, or a test-only switch (`-SkipGitGates`, `-CheckCommand`, `-LedgerPath`, `-RepoDir`, `-NoGitHub`, `-WorkDir`, `-BuildDir`) outside `tools/steam/test-release.ps1`, or aimed at this repository even with `RELEASE_TEST_MODE` set (#116), or a steamcmd that is a `.ps1` script (from `-SteamCmd`, `STEAMCMD_PATH` or `.env`) outside it |
 
-On 30 and 31 nothing is recorded: no ledger row, no release, no deployment.
+On 30 and 31 nothing is recorded: no ledger row, no release, no deployment (on 30 the bump commit may still be pushed, see above).
 
 ## Versions
 

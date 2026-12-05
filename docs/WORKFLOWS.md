@@ -47,7 +47,7 @@ Weapons (decisions 0028, 0029) are scripted end to end instead:
 2. `UnrealEditor-Cmd ... -run=pythonscript -script=Game/Content/Python/import_weapons.py` imports them to `/Game/ThirdParty/MeleeWeaponsPack/<Name>/` with a material instance of `M_Weapon` and one box collision (the Interchange importer does not read `UCX_` hulls). `FCSWeaponData::All` in `CSWeapon.cpp` lists them; a new weapon is a row there.
 3. The weapon swings are built with the strikes: `extract_mocap.py` cuts `swing_fore` and `swing_back` from CMU take 02_08, and `build_strikes.py --render DIR --weapon <SM_Weapon_X.fbx>` previews them with a weapon in hand.
 
-After adding, removing or renaming a C++ file, run `pwsh tools/ue/genprojects.ps1`, and delete `Game/Intermediate/Build/Win64/x64/CombatSimulatorEditor/Development/Makefile.bin` before `tools/ue/build.ps1`: on this drive adding a file does not change its folder's time, so UnrealBuildTool thinks the target is up to date and leaves the file out.
+After adding, removing or renaming a C++ file, touch the module's `.Build.cs` (simplest, no git diff) or delete `Game/Intermediate/Build/Win64/x64/CombatSimulatorEditor/Development/Makefile.bin`, then run `tools/ue/build.ps1` (it only runs UnrealBuildTool and regenerates nothing). Run `pwsh tools/ue/genprojects.ps1` only when an IDE should see the file: it writes the IDE solution and does not make the command-line build see a new file. On this drive adding a file does not change its folder's time, so UnrealBuildTool thinks the target is up to date and leaves the file out.
 
 ## Tune character movement
 
