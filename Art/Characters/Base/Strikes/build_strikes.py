@@ -764,7 +764,10 @@ def grip_matrix(arm):
     little toward the palm from the knuckles; +Y points the way the knuckles do. The game's weapon_r
     socket is built from the same bones the same way (UCSWeaponComponent, decision 0029)."""
     pb, mw = arm.pose.bones, arm.matrix_world
-    head = lambda n: mw @ pb[n].head
+
+    def head(n):
+        return mw @ pb[n].head
+
     index, pinky, middle, hand = head("index_01_r"), head("pinky_01_r"), head("middle_01_r"), head("hand_r")
     tip = head("middle_03_r")
     x = (index - pinky).normalized()
