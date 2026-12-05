@@ -3,7 +3,8 @@
 Makes or refreshes:
   IA_Move, IA_Look, IA_LookStick  Axis2D actions (look is split by device so the mouse and the stick
                                   each have their own sensitivity setting)
-  IA_Jump, IA_Sprint, IA_Crouch, IA_Walk, IA_ToggleCamera, IA_Attack, IA_Block, IA_Dodge, IA_Kick, IA_Pause,
+  IA_Jump, IA_Sprint, IA_Crouch, IA_Walk, IA_ToggleCamera, IA_Attack, IA_Block, IA_Dodge, IA_Kick,
+  IA_Weapon, IA_DropWeapon, IA_Pause,
   IA_DebugOverlay, IA_DebugRagdoll, IA_DebugPush, IA_DebugReload, IA_DebugMapSwitch,
   IA_DebugThrow, IA_DebugReset
                                   Boolean actions (no triggers: pressed is Started, released is
@@ -64,6 +65,8 @@ REBINDABLE = {
     "IA_Block": "Block",
     "IA_Dodge": "Dodge",
     "IA_Kick": "Kick",
+    "IA_Weapon": "Weapon",
+    "IA_DropWeapon": "DropWeapon",
 }
 
 # Move has four keyboard keys with different modifiers, so each gets its own mapping name (set on
@@ -102,6 +105,8 @@ ACTIONS = {
     "IA_Block": BOOLEAN,
     "IA_Dodge": BOOLEAN,
     "IA_Kick": BOOLEAN,
+    "IA_Weapon": BOOLEAN,
+    "IA_DropWeapon": BOOLEAN,
     "IA_Pause": BOOLEAN,
     "IA_DebugOverlay": BOOLEAN,
     "IA_DebugRagdoll": BOOLEAN,
@@ -143,6 +148,11 @@ KEYS = [
     # The kick (decision 0020).
     ("IA_Kick", "F", []),
     ("IA_Kick", "Gamepad_RightShoulder", []),
+    # The weapon (decision 0029): a tap picks up, draws or puts away; held half a second it drops
+    # (timed by UCSWeaponComponent). Y is the gamepad's last free button; G drops on the keyboard.
+    ("IA_Weapon", "E", []),
+    ("IA_Weapon", "Gamepad_FaceButton_Top", []),
+    ("IA_DropWeapon", "G", []),
     # Pause screen. Tab as well: Escape ends Play in the editor.
     ("IA_Pause", "Escape", []),
     ("IA_Pause", "Tab", []),

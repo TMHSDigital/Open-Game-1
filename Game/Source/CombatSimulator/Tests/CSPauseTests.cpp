@@ -534,7 +534,9 @@ bool FCSPauseStickDirectionsTest::RunTest(const FString& Parameters)
 			TestTrue(FString::Printf(TEXT("And the reason says what has it (%s)"), *Reason), Reason.Contains(TEXT("already on")));
 		}
 		FString Reason;
-		TestTrue(TEXT("A free button is still accepted"), FCSKeyBindings::CanUse(*Context, *Settings, *Pad, EKeys::Gamepad_FaceButton_Top, Reason));
+		// Every gamepad button is in use since the weapon took Y (decision 0029): a button no other
+		// mapping has, Kick's own, is still accepted.
+		TestTrue(TEXT("A button not in use elsewhere is still accepted"), FCSKeyBindings::CanUse(*Context, *Settings, *Pad, Pad->CurrentKey, Reason));
 		return true;
 	}));
 	EndPlay();
@@ -550,7 +552,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSPauseRebindKickTest, "CombatSimulator.CS.Pau
 bool FCSPauseRebindKickTest::RunTest(const FString& Parameters)
 {
 	using namespace CSPlayRig;
-	// Issue #68: Kick rebound from F to G fires on G and not on F; keys in use are refused; the change
+	// Issue #68: Kick rebound from F to H fires on H and not on F; keys in use are refused; the change
 	// survives a reload of the saved settings. Nothing is written to the player's own save file.
 	FCSKeyBindings::bSaveToDisk = false;
 	StartPlay(this, PlaneMap, 0.5f);
@@ -620,14 +622,14 @@ bool FCSPauseRebindKickTest::RunTest(const FString& Parameters)
 			TestEqual(TEXT("A refused key changes nothing"), KickBinding()->CurrentKey, EKeys::F);
 
 			FString Message;
-			TestTrue(TEXT("Kick on G is accepted"), FCSKeyBindings::Rebind(*Settings, *Context, *Binding, EKeys::G, Message));
-			TestEqual(TEXT("The message says so"), Message, FString(TEXT("Kick is now on G.")));
-			TestEqual(TEXT("Kick is now on G"), KickBinding()->CurrentKey, EKeys::G);
+			TestTrue(TEXT("Kick on H is accepted"), FCSKeyBindings::Rebind(*Settings, *Context, *Binding, EKeys::H, Message));
+			TestEqual(TEXT("The message says so"), Message, FString(TEXT("Kick is now on H.")));
+			TestEqual(TEXT("Kick is now on H"), KickBinding()->CurrentKey, EKeys::H);
 			TestTrue(TEXT("It is shown as changed"), KickBinding()->IsChanged());
 
 			FString Reason;
-			TestFalse(TEXT("G is now taken: Jump cannot have it"), FCSKeyBindings::CanUse(*Context, *Settings,
-				*FCSKeyBindings::List(*Context, *Settings).FindByPredicate([](const FCSKeyBinding& B) { return B.MappingName == TEXT("Jump") && !B.bGamepad; }), EKeys::G, Reason));
+			TestFalse(TEXT("H is now taken: Jump cannot have it"), FCSKeyBindings::CanUse(*Context, *Settings,
+				*FCSKeyBindings::List(*Context, *Settings).FindByPredicate([](const FCSKeyBinding& B) { return B.MappingName == TEXT("Jump") && !B.bGamepad; }), EKeys::H, Reason));
 			TestTrue(FString::Printf(TEXT("The reason names Kick (%s)"), *Reason), Reason.Contains(TEXT("Kick")));
 			TestTrue(TEXT("F is free again: Jump can have it"), FCSKeyBindings::CanUse(*Context, *Settings,
 				*FCSKeyBindings::List(*Context, *Settings).FindByPredicate([](const FCSKeyBinding& B) { return B.MappingName == TEXT("Jump") && !B.bGamepad; }), EKeys::F, Reason));
@@ -651,7 +653,7 @@ bool FCSPauseRebindKickTest::RunTest(const FString& Parameters)
 		if (State->Stage == 2)
 		{
 			const TArray<FKey> Keys = Subsystem ? Subsystem->QueryKeysMappedToAction(Kick) : TArray<FKey>();
-			TestTrue(TEXT("The kick action is on G"), Keys.Contains(EKeys::G));
+			TestTrue(TEXT("The kick action is on H"), Keys.Contains(EKeys::H));
 			TestFalse(TEXT("The kick action is no longer on F"), Keys.Contains(EKeys::F));
 			PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::F, IE_Pressed, 1.f));
 			++State->Stage;
@@ -666,14 +668,14 @@ bool FCSPauseRebindKickTest::RunTest(const FString& Parameters)
 		}
 		if (State->Stage == 4)
 		{
-			PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::G, IE_Pressed, 1.f));
+			PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::H, IE_Pressed, 1.f));
 			++State->Stage;
 			return false;
 		}
 		if (State->Stage == 5)
 		{
-			PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::G, IE_Released, 0.f));
-			TestEqual(TEXT("G kicks"), State->Kicks, 1);
+			PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::H, IE_Released, 0.f));
+			TestEqual(TEXT("H kicks"), State->Kicks, 1);
 			UCSStrikeComponent::OnStrikeStarted.Remove(State->Handle);
 
 			// Survives a restart: saved to a test slot, then read back as the game does at start.
@@ -683,18 +685,18 @@ bool FCSPauseRebindKickTest::RunTest(const FString& Parameters)
 			Settings->SaveSettings();
 			ULocalPlayer* Player = PC->GetLocalPlayer();
 			const UEnhancedInputUserSettings* Loaded = UEnhancedInputUserSettings::LoadOrCreateSettings(Player);
-			bool bLoadedG = false;
+			bool bLoadedH = false;
 			if (const UEnhancedPlayerMappableKeyProfile* Profile = Loaded ? Loaded->GetActiveKeyProfile() : nullptr)
 			{
 				if (const FKeyMappingRow* Row = Profile->GetPlayerMappingRows().Find(TEXT("Kick")))
 				{
 					for (const FPlayerKeyMapping& Mapping : Row->Mappings)
 					{
-						bLoadedG |= Mapping.GetCurrentKey() == EKeys::G;
+						bLoadedH |= Mapping.GetCurrentKey() == EKeys::H;
 					}
 				}
 			}
-			TestTrue(TEXT("The saved settings have Kick on G"), bLoadedG);
+			TestTrue(TEXT("The saved settings have Kick on H"), bLoadedH);
 			UGameplayStatics::DeleteGameInSlot(DevSettings->InputSettingsSaveSlotName, Player ? Player->GetLocalPlayerIndex() : 0);
 			DevSettings->InputSettingsSaveSlotName = RealSlot;
 

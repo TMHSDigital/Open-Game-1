@@ -535,4 +535,19 @@ bool FCSWeaponsSwingingTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSWeaponsKeyTest, "CombatSimulator.CS.Weapons.TapAndHold", CSWeaponTests::TestFlags)
+bool FCSWeaponsKeyTest::RunTest(const FString& Parameters)
+{
+	using ECSKey = ECSWeaponKeyResult;
+	// A tap acts on release; a hold drops once at HoldSeconds and the release then does nothing.
+	TestTrue(TEXT("Pressing does nothing yet"), UCSWeaponComponent::ResolveKey(true, false, 0.0) == ECSKey::None);
+	TestTrue(TEXT("Released quickly: a tap"), UCSWeaponComponent::ResolveKey(false, false, 0.2) == ECSKey::Interact);
+	TestTrue(TEXT("Still held before the hold time: nothing"), UCSWeaponComponent::ResolveKey(true, false, 0.3) == ECSKey::None);
+	TestTrue(TEXT("Held to the hold time: drop"), UCSWeaponComponent::ResolveKey(true, false, UCSWeaponComponent::HoldSeconds) == ECSKey::Drop);
+	TestTrue(TEXT("Held on after the drop: nothing more"), UCSWeaponComponent::ResolveKey(true, true, 1.0) == ECSKey::None);
+	TestTrue(TEXT("Released after the drop: no tap"), UCSWeaponComponent::ResolveKey(false, true, 1.0) == ECSKey::None);
+	TestTrue(TEXT("Released slowly without a drop (the tick missed it): no tap"), UCSWeaponComponent::ResolveKey(false, false, 0.8) == ECSKey::Drop);
+	return true;
+}
+
 #endif

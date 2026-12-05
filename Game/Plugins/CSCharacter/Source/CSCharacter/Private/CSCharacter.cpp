@@ -394,6 +394,9 @@ void ACSCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompone
 		CS_PRESS(ToggleCameraAction, Started, OnToggleCameraStarted),
 		CS_PRESS(AttackAction, Started, OnAttackStarted),
 		CS_PRESS(KickAction, Started, OnKickStarted),
+		CS_PRESS(WeaponAction, Started, OnWeaponStarted),
+		CS_PRESS(WeaponAction, Completed, OnWeaponCompleted),
+		CS_PRESS(DropWeaponAction, Started, OnDropWeaponStarted),
 		CS_PRESS(BlockAction, Started, OnBlockStarted),
 		CS_PRESS(BlockAction, Completed, OnBlockCompleted),
 		CS_PRESS(DodgeAction, Started, OnDodgeStarted),
@@ -528,6 +531,30 @@ bool ACSCharacter::DodgeStep()
 	// The way the movement keys point now; none held: straight back (the guard's default).
 	const FVector Wanted = GetCharacterMovement() ? GetCharacterMovement()->GetCurrentAcceleration() : FVector::ZeroVector;
 	return Guard && Guard->Dodge(Wanted);
+}
+
+void ACSCharacter::OnWeaponStarted()
+{
+	if (Weapons)
+	{
+		Weapons->PressKey();
+	}
+}
+
+void ACSCharacter::OnWeaponCompleted()
+{
+	if (Weapons)
+	{
+		Weapons->ReleaseKey();
+	}
+}
+
+void ACSCharacter::OnDropWeaponStarted()
+{
+	if (Weapons)
+	{
+		Weapons->Drop();
+	}
 }
 
 void ACSCharacter::OnBlockStarted()

@@ -294,6 +294,14 @@ public:
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "CS|Input")
 	TSoftObjectPtr<UInputAction> KickAction;
 
+	/** The weapon key (decision 0029): a tap picks up, draws or puts away; held, it drops (UCSWeaponComponent::PressKey). */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "CS|Input")
+	TSoftObjectPtr<UInputAction> WeaponAction;
+
+	/** Drops the weapon on press. */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "CS|Input")
+	TSoftObjectPtr<UInputAction> DropWeaponAction;
+
 	/** Held: the guard is up (UCSGuardComponent). */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "CS|Input")
 	TSoftObjectPtr<UInputAction> BlockAction;
@@ -401,6 +409,9 @@ private:
 	void OnBlockCompleted();
 	void OnDodgeStarted();
 	void OnKickStarted();
+	void OnWeaponStarted();
+	void OnWeaponCompleted();
+	void OnDropWeaponStarted();
 	void OnDebugOverlayStarted();
 	void OnDebugRagdollStarted();
 	void OnDebugPushStarted();

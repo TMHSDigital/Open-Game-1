@@ -12,7 +12,9 @@ FCSWeaponChanged UCSWeaponComponent::OnWeaponChanged;
 
 UCSWeaponComponent::UCSWeaponComponent()
 {
-	PrimaryComponentTick.bCanEverTick = false;
+	// Ticks only while the weapon key is held, to drop at HoldSeconds.
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false;
 }
 
 ACSCharacter* UCSWeaponComponent::GetCharacter() const
@@ -171,6 +173,62 @@ void UCSWeaponComponent::Release()
 	{
 		Weapon = nullptr;
 		Changed();
+	}
+}
+
+ECSWeaponKeyResult UCSWeaponComponent::ResolveKey(bool bDown, bool bDropped, double HeldSeconds)
+{
+	if (bDropped)
+	{
+		return ECSWeaponKeyResult::None;
+	}
+	if (HeldSeconds >= HoldSeconds)
+	{
+		return ECSWeaponKeyResult::Drop;
+	}
+	return bDown ? ECSWeaponKeyResult::None : ECSWeaponKeyResult::Interact;
+}
+
+void UCSWeaponComponent::PressKey()
+{
+	bKeyDown = true;
+	bKeyDropped = false;
+	KeyDownTime = GetWorld() ? GetWorld()->GetRealTimeSeconds() : 0.0;
+	SetComponentTickEnabled(true);
+}
+
+void UCSWeaponComponent::ReleaseKey()
+{
+	if (!bKeyDown)
+	{
+		return;
+	}
+	const double Held = GetWorld() ? GetWorld()->GetRealTimeSeconds() - KeyDownTime : 0.0;
+	const ECSWeaponKeyResult Result = ResolveKey(false, bKeyDropped, Held);
+	bKeyDown = false;
+	SetComponentTickEnabled(false);
+	if (Result == ECSWeaponKeyResult::Interact)
+	{
+		Interact();
+	}
+	else if (Result == ECSWeaponKeyResult::Drop)
+	{
+		Drop();
+	}
+}
+
+void UCSWeaponComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	if (!bKeyDown || !GetWorld())
+	{
+		SetComponentTickEnabled(false);
+		return;
+	}
+	if (ResolveKey(true, bKeyDropped, GetWorld()->GetRealTimeSeconds() - KeyDownTime) == ECSWeaponKeyResult::Drop)
+	{
+		bKeyDropped = true;
+		Drop();
 	}
 }
 

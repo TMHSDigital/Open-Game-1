@@ -7,6 +7,16 @@
 class ACSCharacter;
 class ACSWeapon;
 
+/** What a press of the weapon key comes to (UCSWeaponComponent::ResolveKey). */
+enum class ECSWeaponKeyResult : uint8
+{
+	None,
+	/** A tap: pick up, or draw or put away. */
+	Interact,
+	/** Held HoldSeconds: drop. */
+	Drop,
+};
+
 DECLARE_MULTICAST_DELEGATE_TwoParams(FCSWeaponChanged, ACSCharacter* /* Fighter */, ACSWeapon* /* Weapon now carried, or null */);
 
 /**
@@ -52,6 +62,22 @@ public:
 	/** Lets go of the weapon without dropping it anywhere (a reset takes it from here). */
 	void Release();
 
+	/**
+	 * The weapon key (decision 0029): one key on both devices, because the gamepad has only one free
+	 * button. A tap (released within HoldSeconds) is Interact, on release; held for HoldSeconds it is
+	 * Drop, once, and its release then does nothing.
+	 */
+	void PressKey();
+	void ReleaseKey();
+
+	/** How long the weapon key is held to drop, seconds. */
+	static constexpr double HoldSeconds = 0.5;
+
+	/** What the weapon key comes to: bDown while held, bDropped once the hold has dropped, after HeldSeconds. */
+	static ECSWeaponKeyResult ResolveKey(bool bDown, bool bDropped, double HeldSeconds);
+
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+
 	/** Cm from the fighter's feet to a weapon's middle. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CS|Weapon", meta = (ClampMin = "0", Units = "cm"))
 	float PickupRange = 150.f;
@@ -74,4 +100,7 @@ private:
 	void Changed();
 
 	TWeakObjectPtr<ACSWeapon> Weapon;
+	bool bKeyDown = false;
+	bool bKeyDropped = false;
+	double KeyDownTime = 0.0;
 };

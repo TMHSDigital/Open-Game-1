@@ -47,6 +47,9 @@ namespace CSInputAssetTests
 			{TEXT("IA_Block"), T::Boolean, {EKeys::RightMouseButton}, EKeys::Gamepad_LeftTrigger, &ACSCharacter::BlockAction},
 			{TEXT("IA_Dodge"), T::Boolean, {EKeys::Q}, EKeys::Gamepad_FaceButton_Left, &ACSCharacter::DodgeAction},
 			{TEXT("IA_Kick"), T::Boolean, {EKeys::F}, EKeys::Gamepad_RightShoulder, &ACSCharacter::KickAction},
+			// The weapon (decision 0029): a tap picks up or draws, a hold drops; G drops too.
+			{TEXT("IA_Weapon"), T::Boolean, {EKeys::E}, EKeys::Gamepad_FaceButton_Top, &ACSCharacter::WeaponAction},
+			{TEXT("IA_DropWeapon"), T::Boolean, {EKeys::G}, EKeys::Invalid, &ACSCharacter::DropWeaponAction},
 			{TEXT("IA_DebugOverlay"), T::Boolean, {EKeys::F1}, EKeys::Gamepad_Special_Left, &ACSCharacter::DebugOverlayAction},
 			{TEXT("IA_DebugRagdoll"), T::Boolean, {EKeys::R}, EKeys::Gamepad_DPad_Down, &ACSCharacter::DebugRagdollAction},
 			{TEXT("IA_DebugPush"), T::Boolean, {EKeys::P}, EKeys::Gamepad_DPad_Up, &ACSCharacter::DebugPushAction},
