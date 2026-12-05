@@ -513,7 +513,50 @@ def stance_stride_only():
     log("stance strides rewritten")
 
 
-if os.environ.get("CS_ANIM_GRAPH_ONLY") == "1":
+def mocap_ground():
+    """Puts the full-body motion-captured walk, jog and run (decision 0031, A_Loco_* from
+    build_strikes.py and import_strikes.py) in the ground blend space in place of the stand-ins, and
+    the jog in the stance blend space, with their stride speeds from strikes.json. The idle stays
+    the pack's. Needs no pack; touches no other clip."""
+    abp = unreal.load_asset(BASE + "/" + ABP)
+    base_mesh = unreal.load_asset(BASE_MESH)
+    idle = unreal.load_asset(RETARGETED + "/A_Idle_Loop")
+    if abp is None or base_mesh is None or idle is None:
+        fail("run the script without CS_ANIM_MOCAP_GROUND first")
+    meta = json.load(open(os.path.join(REPO, "Art", "Characters", "Base", "Strikes", "strikes.json"), encoding="utf-8"))
+    loco = {}
+    for name in ("A_Loco_Walk", "A_Loco_Jog", "A_Loco_Run"):
+        clip = unreal.load_asset(STRIKES + "/" + name)
+        speed = float(meta.get(name, {}).get("stride_cm_s", 0.0))
+        if clip is None or speed <= 0.0:
+            fail("missing %s or its stride speed; run build_strikes.py --install and import_strikes.py first" % name)
+        loco[name] = (clip, speed)
+        log("  %s: stride %.0f cm/s over %.2f s" % (name, speed, clip.get_play_length()))
+    skeleton = base_mesh.get_editor_property("skeleton")
+    ground = [(idle, 0.0)] + [loco[n] for n in ("A_Loco_Walk", "A_Loco_Jog", "A_Loco_Run")]
+    make_blend_space(BS_GROUND, skeleton, float(len(ground) - 1), [(c, float(i), 1.0) for i, (c, _) in enumerate(ground)])
+    stance_idle = unreal.load_asset(STRIKES + "/A_Stance_Idle")
+    shuffle = unreal.load_asset(STRIKES + "/A_Stance_Shuffle")
+    jog, jog_speed = loco["A_Loco_Jog"]
+    make_blend_space(BS_STANCE, skeleton, 2.0, [(stance_idle, 0.0, 1.0), (shuffle, 1.0, 1.0), (jog, 2.0, 1.0)])
+    defaults = unreal.get_default_object(abp.generated_class())
+    defaults.set_editor_property("ground_stride", [unreal.CSStrideSample(stride_speed=s, seconds=c.get_play_length()) for c, s in ground])
+    stance = list(defaults.get_editor_property("stance_stride"))
+    if len(stance) != 3:
+        fail("stance_stride has %d rows; run the script without CS_ANIM_MOCAP_GROUND first" % len(stance))
+    stance[2] = unreal.CSStrideSample(stride_speed=jog_speed, seconds=jog.get_play_length())
+    defaults.set_editor_property("stance_stride", stance)
+    for prop in ("ground_stride", "stance_stride"):
+        log("%s: %s" % (prop, ", ".join("%.0f cm/s over %.2f s" % (r.get_editor_property("stride_speed"), r.get_editor_property("seconds"))
+                                        for r in defaults.get_editor_property(prop))))
+    abp.modify()
+    save(abp)
+    log("motion-captured ground locomotion in place")
+
+
+if os.environ.get("CS_ANIM_MOCAP_GROUND") == "1":
+    mocap_ground()
+elif os.environ.get("CS_ANIM_GRAPH_ONLY") == "1":
     graph_only()
 elif os.environ.get("CS_ANIM_STANCE_STRIDE_ONLY") == "1":
     stance_stride_only()

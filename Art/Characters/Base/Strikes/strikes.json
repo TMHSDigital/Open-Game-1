@@ -370,5 +370,32 @@
       ]
     },
     "keys_sha1": "8dc96bcb36e3c0f14ce372924091cafeee0a8380"
+  },
+  "A_Loco_Walk": {
+    "frames": 35,
+    "seconds": 1.1333,
+    "active": null,
+    "loop": true,
+    "stride_cm_s": 136.34,
+    "checks": {},
+    "keys_sha1": "6fd24d4bc9476e637244de4ee94f8df6ec60f8d4"
+  },
+  "A_Loco_Jog": {
+    "frames": 23,
+    "seconds": 0.7333,
+    "active": null,
+    "loop": true,
+    "stride_cm_s": 331.02,
+    "checks": {},
+    "keys_sha1": "16f4677c418651fc477822a943503ce145da4a1b"
+  },
+  "A_Loco_Run": {
+    "frames": 21,
+    "seconds": 0.6667,
+    "active": null,
+    "loop": true,
+    "stride_cm_s": 446.32,
+    "checks": {},
+    "keys_sha1": "d94719a36a6a8b6aaec5e6926ce543b566a13549"
   }
 }

@@ -193,6 +193,9 @@ GUARD_SHARE = 0.3  # how much of the captured guard hand's motion the other hand
 # bones share the captured bone's turn. Twist and finger bones follow their parents (fists).
 FULLBODY_CLIPS = (("A_Strike_Jab", "jab"), ("A_Strike_Cross", "cross"),
                   ("A_Strike_HookRear", "hook_rear"))
+# Full-body locomotion loops (decision 0031): one gait cycle each, in place, the last frame the first.
+LOCO_CLIPS = (("A_Loco_Walk", "walk"), ("A_Loco_Jog", "jog"), ("A_Loco_Run", "run"))
+LOCO_HAND_CURL = 0.35  # share of the fist the hands close to when walking and running
 # The lead hook stays hand-set: its only clean cut (a southpaw's, mirrored) is a straight-armed swing.
 FULLBODY_MAP = {
     "pelvis": "root",
@@ -719,7 +722,7 @@ class Rig:
                 visit(b)
         return out
 
-    def fullbody_prep(self, seg):
+    def fullbody_prep(self, seg, loop=False):
         """Per clip: how each mapped bone's rest lines up with the capture's T-pose, the scale, the floor."""
         def frame(left, up):
             left = left.normalized()
@@ -740,22 +743,38 @@ class Rig:
         # stance's angle, by a turn that changes evenly over the clip; the turn into the punch stays.
         hips = [math.degrees(math.atan2((Vector(a) - Vector(b)).y, (Vector(a) - Vector(b)).x))
                 for a, b in zip(seg["joints"]["hip_l"], seg["joints"]["hip_r"])]
-        stance_yaw = stance()["pelvis_yaw"]
-        first, last = _wrap(stance_yaw - hips[0]), _wrap(stance_yaw - hips[-1])
         n = len(hips)
-        yaw = [first + (_wrap(last - first)) * i / max(n - 1, 1) for i in range(n)]
+        roots = [Vector(p) for p in seg["joints"]["root"]]
+        if loop:
+            # Walking and running: square to the travel on average, and in place (the travel taken
+            # out evenly, so the feet stay where they are planted relative to the body).
+            mean = math.degrees(math.atan2(sum(math.sin(math.radians(h)) for h in hips), sum(math.cos(math.radians(h)) for h in hips)))
+            yaw = [-mean] * n
+            travel = roots[-1] - roots[0]
+            travel.z = 0.0
+            shift = [travel * (i / max(n - 1, 1)) for i in range(n)]
+        else:
+            stance_yaw = stance()["pelvis_yaw"]
+            first, last = _wrap(stance_yaw - hips[0]), _wrap(stance_yaw - hips[-1])
+            yaw = [first + (_wrap(last - first)) * i / max(n - 1, 1) for i in range(n)]
+            shift = [Vector((0.0, 0.0, 0.0))] * n
         prep = {"q": q, "scale": leg / seg["meta"]["leg_cm"], "dz": 0.0, "order": self.order(),
-                "yaw": [Matrix.Rotation(math.radians(a), 3, "Z") for a in yaw]}
-        self.pose_fullbody(seg, 0, prep)
+                "yaw": [Matrix.Rotation(math.radians(a), 3, "Z") for a in yaw], "shift": shift,
+                "curl": LOCO_HAND_CURL if loop else 1.0}
         rest_ball = (self.rest_head("ball_l").z + self.rest_head("ball_r").z) * 0.5
-        prep["dz"] = rest_ball - min(self.head("ball_l").z, self.head("ball_r").z)
+        low = None
+        for i in (range(n) if loop else (0,)):
+            self.pose_fullbody(seg, i, prep)
+            z = min(self.head("ball_l").z, self.head("ball_r").z)
+            low = z if low is None else min(low, z)
+        prep["dz"] = rest_ball - low
         return prep
 
     def pose_fullbody(self, seg, i, prep):
         """Set every bone for frame i of a captured cut: mapped bones take the captured turn."""
         root0 = Vector(seg["joints"]["root"][0])
         turn = prep["yaw"][i]
-        pel = self.rest_head("pelvis") + turn @ (Vector(seg["joints"]["root"][i]) - root0) * prep["scale"] + Vector((0.0, 0.0, prep["dz"]))
+        pel = self.rest_head("pelvis") + turn @ (Vector(seg["joints"]["root"][i]) - root0 - prep["shift"][i]) * prep["scale"] + Vector((0.0, 0.0, prep["dz"]))
         posed = {}
         for name in prep["order"]:
             bone = self.arm.data.bones[name]
@@ -767,7 +786,7 @@ class Rig:
                 want.translation = pel if name == "pelvis" else base.translation
                 basis = base.inverted() @ want
             elif name in self.fist_basis:
-                basis = self.fist_basis[name].to_matrix().to_4x4()
+                basis = Quaternion().slerp(self.fist_basis[name], prep["curl"]).to_matrix().to_4x4()
             else:
                 basis = Matrix.Identity(4)
             posed[name] = base @ basis
@@ -812,6 +831,30 @@ def fullbody_frames(rig, name):
             share = min(share, max(0.0, 1.0 - (i - pk) / max(n - 1 - pk, 1)))
         rig.steer_fist(hand, rig.head(f"hand_{hand}") + steer * share)
         yield i
+
+
+def loco_keys(rig, name):
+    """Pose and key a locomotion loop (decision 0031). The capture's cycle does not close exactly, so
+    what is left between the last frame and the first is spread over the cycle: the last frame is
+    the first, and the loop has no jump. Returns the frame count and the stride speed on the rig."""
+    seg = SEGMENTS[name]
+    prep = rig.fullbody_prep(seg, loop=True)
+    n = seg["meta"]["frames"]
+    poses = []
+    for i in range(n):
+        rig.pose_fullbody(seg, i, prep)
+        poses.append({p.name: (p.location.copy(), p.rotation_quaternion.copy()) for p in rig.pb})
+    first, last = poses[0], poses[-1]
+    for i, pose in enumerate(poses):
+        t = i / max(n - 1, 1)
+        for bone, (loc, rot) in pose.items():
+            fix = last[bone][1].rotation_difference(first[bone][1])
+            p = rig.pb[bone]
+            p.rotation_quaternion = Quaternion().slerp(fix, t) @ rot
+            p.location = loc + (first[bone][0] - last[bone][0]) * t
+        rig.update()
+        rig.key(i)
+    return n, seg["meta"]["stride_cm_s"] * prep["scale"]
 
 
 def fullbody_active(name):
@@ -866,7 +909,8 @@ def build(arm, only, keyframed=False):
     rig = Rig(arm)
     RIG_ARM_CM = rig.len["upperarm_l"] + rig.len["lowerarm_l"]
     fullbody = {} if keyframed else {clip: cut for clip, cut in FULLBODY_CLIPS if not only or clip in only}
-    wanted = [(clip, cut) for clip, cut in MOCAP_CLIPS + FULLBODY_CLIPS if not only or clip in only]
+    loco = {} if keyframed else {clip: cut for clip, cut in LOCO_CLIPS if not only or clip in only}
+    wanted = [(clip, cut) for clip, cut in MOCAP_CLIPS + FULLBODY_CLIPS + LOCO_CLIPS if not only or clip in only]
     if not keyframed and wanted:
         segments = json.loads(SEGMENTS_PATH.read_text()) if SEGMENTS_PATH.exists() else {}
         problem = missing_capture(wanted, segments, SEGMENTS_PATH.exists())
@@ -874,13 +918,27 @@ def build(arm, only, keyframed=False):
             raise SystemExit(f"STRIKES: {problem}")
         SEGMENTS.update(segments)
         for clip, cut in wanted:
-            if clip not in fullbody:
+            if clip not in fullbody and clip not in loco:
                 CLIPS[clip] = (lambda c=cut: mocap(c))
             print(f"STRIKES {clip}: from motion capture ({SEGMENTS[cut]['meta']['take']}{', full body' if clip in fullbody else ''})")
     arm.animation_data_create()
     source = hashlib.sha1(EXPORT_SCRIPT.read_bytes())
     source.update(Path(bpy.data.filepath).read_bytes())
     meta = {}
+    for name, cut in loco.items():
+        action = bpy.data.actions.new(name)
+        action.use_fake_user = True
+        arm.animation_data.action = action
+        frames, stride = loco_keys(rig, cut)
+        digest = source.copy()
+        for f in range(frames):
+            bpy.context.scene.frame_set(f)
+            digest.update(pose_text(rig.pb).encode())
+        meta[name] = {
+            "frames": frames, "seconds": round((frames - 1) / FPS, 4), "active": None, "loop": True,
+            "stride_cm_s": round(stride, 2), "checks": {}, "keys_sha1": digest.hexdigest(),
+        }
+        print(f"STRIKES {name}: {frames} frames, full-body loop, {meta[name]}")
     for name, cut in fullbody.items():
         action = bpy.data.actions.new(name)
         action.use_fake_user = True
@@ -905,7 +963,7 @@ def build(arm, only, keyframed=False):
         }
         print(f"STRIKES {name}: {last + 1} frames, full body, {meta[name]}")
     for name, make in CLIPS.items():
-        if (only and name not in only) or name in fullbody:
+        if (only and name not in only) or name in fullbody or name in loco:
             continue
         keys, active = make()
         action = bpy.data.actions.new(name)
@@ -1057,7 +1115,7 @@ def unknown_clips(only, known):
 
 def known_clips():
     """Every clip this script can build: the keyed ones and the captured ones."""
-    return set(CLIPS) | {clip for clip, _ in MOCAP_CLIPS}
+    return set(CLIPS) | {clip for clip, _ in MOCAP_CLIPS + FULLBODY_CLIPS + LOCO_CLIPS}
 
 
 def main():

@@ -235,11 +235,67 @@ def cut(name, take, peak, hand, mirror):
             "rest_left": list(np.round(rest_left, 5)), "rest_up": list(np.round(rest_up, 5))}
 
 
+# Locomotion loops (decision 0031): name -> take. One gait cycle from the middle of a straight take,
+# cut from one left step to the next, in place (the builder takes the travel out).
+LOOPS = {
+    "walk": "35_01",   # a natural walk, about 1.3 m/s
+    "jog": "35_17",    # about 3.2 m/s
+    "run": "16_46",    # about 4.2 m/s, the fastest straight run in the database (the sprint plays it faster)
+}
+
+
+def cut_loop(name, take):
+    """One gait cycle of a locomotion take, in the builder's frame: forward along the travel (-y)."""
+    bones, order = read_asf(CMU / (take.split("_")[0] + ".asf"))
+    frames = read_amc(CMU / (take + ".amc"))
+    fks = [fk(bones, order, f) for f in frames]
+    root = np.array([o["root"][1] for o in fks])
+    travel = root[-1] - root[0]
+    travel[1] = 0.0
+    fwd = travel / np.linalg.norm(travel)
+    up = np.array([0.0, 1.0, 0.0])
+    left = np.cross(up, fwd)
+    # How far the left ankle is ahead of the right: a cycle runs from one peak to the next.
+    lead = np.array([(o["lfoot"][0] - o["rfoot"][0]) @ fwd for o in fks])
+    lead = np.convolve(lead, np.ones(5) / 5, mode="same")  # capture noise makes false peaks
+    peaks = []
+    for i in range(1, len(lead) - 1):
+        if lead[i] == lead[max(0, i - 3):i + 4].max() and lead[i] > 0.5 * lead.max():
+            if peaks and i - peaks[-1] < SRC_FPS // 3:
+                continue  # a step takes longer than a third of a second
+            peaks.append(i)
+    if len(peaks) < 2:
+        raise SystemExit(f"{name}: no full gait cycle in {take}")
+    mid = len(lead) / 2
+    a = min(range(len(peaks) - 1), key=lambda k: abs((peaks[k] + peaks[k + 1]) / 2 - mid))
+    first, last = peaks[a], peaks[a + 1]
+    step = SRC_FPS // FPS
+    n = max(2, round((last - first) / step))
+    idx = [first + round(i * (last - first) / n) for i in range(n + 1)]  # n + 1 frames: the last closes the loop
+    basis = np.stack([left, -fwd, up])
+    pts = {j: [list(np.round(basis @ fks[i][bone][end], 2)) for i in idx] for j, (bone, end) in JOINTS.items()}
+    rot = {b: [list(np.round((basis @ fks[i][b][2] @ basis.T).flatten(), 5)) for i in idx] for b in ROT_BONES}
+    rest_dir = {b: list(np.round(basis @ bones[b]["dir"], 5)) for b in ROT_BONES if b != "root"}
+    seconds = (last - first) / SRC_FPS
+    dist = float((root[last] - root[first]) @ fwd)
+    meta = {
+        "take": take, "loop": True, "frames": n + 1, "first_120": first, "last_120": last,
+        "stride_cm_s": round(dist / seconds, 2),
+        "leg_cm": round(bones["lfemur"]["len"] + bones["ltibia"]["len"], 2),
+        "arm_cm": round(bones["lhumerus"]["len"] + bones["lradius"]["len"], 2),
+        "hand": "l", "start": 0.0, "peak": 0.0,
+    }
+    print(name, meta)
+    return {"meta": meta, "joints": pts, "rot": rot, "rest_dir": rest_dir,
+            "rest_left": list(np.round(basis @ np.array([1.0, 0.0, 0.0]), 5)),
+            "rest_up": list(np.round(basis @ np.array([0.0, 1.0, 0.0]), 5))}
+
+
 def needed_files(names):
     """The CMU files the named cuts read: each take's .amc and its subject's .asf."""
     files = []
     for n in names:
-        take = CUTS[n][0]
+        take = LOOPS[n] if n in LOOPS else CUTS[n][0]
         for f in (take.split("_")[0] + ".asf", take + ".amc"):
             if f not in files:
                 files.append(f)
@@ -262,10 +318,10 @@ def fetch(files):
 
 def main():
     args = sys.argv[1:]
-    names = [a for a in args if a != "--fetch"] or list(CUTS)
-    unknown = [n for n in names if n not in CUTS]
+    names = [a for a in args if a != "--fetch"] or list(CUTS) + list(LOOPS)
+    unknown = [n for n in names if n not in CUTS and n not in LOOPS]
     if unknown:
-        sys.exit(f"unknown cut(s): {', '.join(unknown)} (known: {', '.join(CUTS)})")
+        sys.exit(f"unknown cut(s): {', '.join(unknown)} (known: {', '.join(list(CUTS) + list(LOOPS))})")
     files = needed_files(names)
     if "--fetch" in args:
         fetch(files)
@@ -273,7 +329,7 @@ def main():
     if missing:
         sys.exit(f"missing in {CMU}: {', '.join(missing)}; run again with --fetch to download them "
                  "from mocap.cs.cmu.edu")
-    out = {n: cut(n, *CUTS[n]) for n in names}
+    out = {n: cut_loop(n, LOOPS[n]) if n in LOOPS else cut(n, *CUTS[n]) for n in names}
     (CMU / "segments.json").write_text(json.dumps(out))
     print("wrote", CMU / "segments.json")
 
