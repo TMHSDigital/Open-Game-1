@@ -35,7 +35,16 @@ CUTS = {
     "cross": ("14_01", 2607, "r", False),
     "hook_rear": ("14_03", 4718, "r", False),
     "hook_lead": ("14_01", 2858, "r", True),
+    # Weapon swings (decision 0029) from subject 2's swordplay: a level forehand (right hand from the
+    # right side across the front) and the backhand after it (from the left side back across).
+    "swing_fore": ("02_08", 219, "r", False),
+    "swing_back": ("02_08", 669, "r", False),
 }
+# A swing is played this many times faster than captured: the swordplay is slow (the wrist peaks at
+# about 3 to 4 m/s, a punch at 6 to 9). Swings are framed on the body, not on the arm: a swing's
+# hand at its peak is out to the side, not toward the opponent.
+SWING_SPEED = 2
+SWINGS = ("swing_fore", "swing_back")
 
 JOINTS = {
     # joint: (bone, which end) -- 0 the bone's start, 1 its end
@@ -46,6 +55,9 @@ JOINTS = {
     "wrist_l": ("lwrist", 0), "wrist_r": ("rwrist", 0),
     "ankle_l": ("lfoot", 0), "ankle_r": ("rfoot", 0),
     "ball_l": ("ltoes", 0), "ball_r": ("rtoes", 0),
+    # The hand's turn, for a held weapon (decision 0029): the knuckles and the thumb tip.
+    "knuckles_l": ("lhand", 1), "knuckles_r": ("rhand", 1),
+    "thumb_l": ("lthumb", 1), "thumb_r": ("rthumb", 1),
 }
 
 
@@ -127,6 +139,8 @@ def fk(bones, order, frame):
 
 
 def cut(name, take, peak, hand, mirror):
+    swing = name in SWINGS
+    rate = SWING_SPEED if swing else 1
     bones, order = read_asf(CMU / (take.split("_")[0] + ".asf"))
     frames = read_amc(CMU / (take + ".amc"))
     pts = {j: [] for j in JOINTS}
@@ -141,24 +155,33 @@ def cut(name, take, peak, hand, mirror):
     # start is where the fist began to move fast instead).
     speed = np.linalg.norm(np.gradient(pts["wrist_" + hand], axis=0), axis=1) * SRC_FPS
     start = pk
-    while start > 1 and speed[start - 1] > 120.0 and pk - start < 48:
+    windup_max = 96 if swing else 48  # a swing draws back further than a punch
+    while start > 1 and speed[start - 1] > 120.0 and pk - start < windup_max:
         start -= 1
     # Recovery: on until the fist is back near where it started, or 0.3 s (the builder fades the
     # rest back to its guard).
     end = pk
     home = pts["wrist_" + hand][start]
-    while end < len(ext) - 1 and end - pk < 36 and np.linalg.norm(pts["wrist_" + hand][end] - home) > 6.0:
+    recover_max = 72 if swing else 36
+    while end < len(ext) - 1 and end - pk < recover_max and np.linalg.norm(pts["wrist_" + hand][end] - home) > 6.0:
         end += 1
     lead_in = 8  # 2 frames at 30 fps of the guard before the strike moves
     first = max(0, start - lead_in)
-    # The opponent: along the strike, flattened.
-    fwd = pts["wrist_" + hand][pk] - pts["shoulder_" + hand][pk]
-    fwd[1] = 0.0
-    fwd /= np.linalg.norm(fwd)
     up = np.array([0.0, 1.0, 0.0])
-    left = np.cross(up, fwd)
+    if swing:
+        # The opponent: straight ahead of the hips at the peak.
+        left = pts["hip_l"][pk] - pts["hip_r"][pk]
+        left[1] = 0.0
+        left /= np.linalg.norm(left)
+        fwd = np.cross(left, up)
+    else:
+        # The opponent: along the strike, flattened.
+        fwd = pts["wrist_" + hand][pk] - pts["shoulder_" + hand][pk]
+        fwd[1] = 0.0
+        fwd /= np.linalg.norm(fwd)
+        left = np.cross(up, fwd)
     basis = np.stack([left, -fwd, up])  # rows: Blender x, y, z
-    step = SRC_FPS // FPS
+    step = SRC_FPS // FPS * rate
     idx = list(range(first, end + 1, step))
     out = {j: [list(np.round(basis @ v[i], 2)) for i in idx] for j, v in pts.items()}
     if mirror:
@@ -169,10 +192,10 @@ def cut(name, take, peak, hand, mirror):
     leg = bones[hand + "femur"]["len"] + bones[hand + "tibia"]["len"]
     meta = {
         "take": take, "peak_120": peak, "hand": ("l" if hand == "r" else "r") if mirror else hand,
-        "mirrored": mirror, "frames": len(idx),
+        "mirrored": mirror, "frames": len(idx), "rate": rate,
         "start": (start - first) / step, "peak": (pk - first) / step,
         "arm_cm": round(arm, 2), "leg_cm": round(leg, 2),
-        "fist_speed_cm_s": round(float(speed[start:pk + 1].max()), 1),
+        "fist_speed_cm_s": round(float(speed[start:pk + 1].max()) * rate, 1),
     }
     print(name, meta)
     return {"meta": meta, "joints": out}

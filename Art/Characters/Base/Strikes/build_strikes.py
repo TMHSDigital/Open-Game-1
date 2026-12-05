@@ -60,6 +60,7 @@ def parse_args():
     p.add_argument("--only", help="comma-separated clip names")
     p.add_argument("--export-all", action="store_true",
                    help="export every built clip, even those whose keys_sha1 did not change")
+    p.add_argument("--weapon", help="render previews with this weapon FBX in the right hand (static export, metres)")
     p.add_argument("--keyframed", action="store_true",
                    help="build the strikes from the hand-set key poses even when motion capture cuts exist")
     return p.parse_args(argv)
@@ -154,7 +155,11 @@ def hook_rear():
 # The strikes built from capture. The hooks stay hand-set for now: their cuts turn and roll the torso
 # so far that the lead shoulder ends level with the body, and the fist only reaches with a straight
 # arm (a swing, not a hook); they need limits on the lean as well as the turn first.
-MOCAP_CLIPS = (("A_Strike_Jab", "jab"), ("A_Strike_Cross", "cross"))
+MOCAP_CLIPS = (("A_Strike_Jab", "jab"), ("A_Strike_Cross", "cross"),
+               ("A_Strike_WeaponForehand", "swing_fore"), ("A_Strike_WeaponBackhand", "swing_back"))
+# Weapon swings (decision 0029): the hand's turn comes from the capture (it aims the weapon), there
+# is no steering to a punch's peak, and the shoulder does not rise.
+SWING_CUTS = ("swing_fore", "swing_back")
 SEGMENTS_PATH = REPO / "_scratch" / "cmu" / "segments.json"
 SEGMENTS = {}
 RIG_ARM_CM = 0.0   # set by build() from the rig
@@ -167,6 +172,8 @@ MOCAP_PEAK = {
     # A hook lands with the elbow bent: closer in than the straights, the shoulder turned into it.
     "hook_lead": dict(clav=10.0, palm=V(0.0, 0.3, -1.0), wrist=V(-3.0, -52.0, 148.0)),
     "hook_rear": dict(clav=10.0, palm=V(0.0, 0.3, -1.0), wrist=V(3.0, -52.0, 148.0)),
+    "swing_fore": dict(clav=0.0, palm=None, wrist=None),
+    "swing_back": dict(clav=0.0, palm=None, wrist=None),
 }
 # The most each strike turns the hips and the shoulders (degrees) and moves the body (cm): a cut
 # keeps the shape of its captured curves, scaled down to these where the boxer turned or stepped
@@ -176,6 +183,8 @@ MOCAP_LIMIT = {
     "cross": dict(hips=45.0, shoulders=65.0, travel=15.0),
     "hook_lead": dict(hips=45.0, shoulders=80.0, travel=12.0),
     "hook_rear": dict(hips=45.0, shoulders=75.0, travel=12.0),
+    "swing_fore": dict(hips=40.0, shoulders=80.0, travel=15.0),
+    "swing_back": dict(hips=30.0, shoulders=50.0, travel=15.0),  # more and the back turns to the opponent
 }
 GUARD_SHARE = 0.3  # how much of the captured guard hand's motion the other hand takes
 FADE_SHARE = 0.6  # the last share of the recovery over which the captured motion fades out
@@ -187,6 +196,46 @@ def _yaw(v):
 
 def _wrap(deg):
     return (deg + 180.0) % 360.0 - 180.0
+
+
+SWING_RISE = 0.35    # how far a swung weapon points up from level, as a share of its outward direction
+SWING_HOLD = V(-0.5, 0.2, 1.0)  # where the weapon points in the guard: up, a little back and to the right
+
+
+def aim_swing(keys, hand, backhand, fade_from):
+    """Turn the swinging hand so the weapon it holds (grip_matrix) points out from the body through
+    the hand and a little up, with the palm (forehand) or the back of the hand (backhand) leading
+    along the hand's path. The capture's own hand turn is not used: the swordplay's hand markers do
+    not give a usable grip. Over the recovery the weapon returns to SWING_HOLD."""
+    wrists = [k[1][f"wrist_{hand}"] for k in keys]
+    n = len(keys)
+    hold = SWING_HOLD.normalized()
+    for i, (_, pose, _) in enumerate(keys):
+        out = Vector((wrists[i].x, wrists[i].y, 0.0))
+        out = out.normalized() if out.length > 1e-3 else Vector((0.0, -1.0, 0.0))
+        d = (out + UP * SWING_RISE).normalized()
+        a, b = wrists[max(i - 1, 0)], wrists[min(i + 1, n - 1)]
+        path = b - a
+        w = 1.0 if i <= fade_from else ease("inout", 1.0 - (i - fade_from) / max(n - 1 - fade_from, 1e-3))
+        # Before the swing moves (and as it fades) the weapon is held up.
+        d = hold.lerp(d, w * min(1.0, path.length / 4.0)).normalized()
+        lead = path if path.length > 1e-3 else -d.cross(UP)
+        lead = (lead - d * lead.dot(d))
+        lead = lead.normalized() if lead.length > 1e-3 else d.cross(UP).normalized()
+        palm = -lead if backhand else lead
+        fwd, palm = hand_for_weapon(d, palm)
+        pose[f"hand_fwd_{hand}"] = fwd
+        pose[f"palm_{hand}"] = palm
+
+
+def hand_for_weapon(d, palm):
+    """The right hand's knuckle direction and palm that make grip_matrix point the weapon along d.
+    The grip's shaft is cos(t) * (knuckles x palm) + sin(t) * knuckles, t = GRIP_TILT_DEG; solved for
+    the knuckles with the palm held across d."""
+    t = math.radians(GRIP_TILT_DEG)
+    palm = (palm - d * palm.dot(d)).normalized()
+    fwd = (d * math.sin(t) + palm.cross(d) * math.cos(t)).normalized()
+    return fwd, palm
 
 
 def mocap(name):
@@ -212,7 +261,8 @@ def mocap(name):
     body_scale = min(1.0, lim["travel"] / max(moved, 1e-3))
     pk = round(peak)
     reach = home["wrist_" + hand] + (J["wrist_" + hand][pk] - J["wrist_" + hand][0]) * k
-    steer = MOCAP_PEAK[name]["wrist"] - reach
+    swing = name in SWING_CUTS
+    steer = Vector((0.0, 0.0, 0.0)) if swing else MOCAP_PEAK[name]["wrist"] - reach
     travel_pk = (J["wrist_" + hand][pk] - J["wrist_" + hand][0]).length
     keys = []
     for i in range(n):
@@ -253,9 +303,16 @@ def mocap(name):
         travel = (J["wrist_" + hand][i] - J["wrist_" + hand][0]).length / max(travel_pk, 1.0)
         pose[f"wrist_{hand}"] = pose[f"wrist_{hand}"] + steer * (min(travel, 1.0) * w)
         pose[f"clav_{hand}"] = peak_extra["clav"] * f
-        pose[f"palm_{hand}"] = home[f"palm_{hand}"].lerp(peak_extra["palm"], f)
+        if not swing:
+            pose[f"palm_{hand}"] = home[f"palm_{hand}"].lerp(peak_extra["palm"], f)
         keys.append((i, pose, "lin"))
-    active = (max(0, int(math.floor(meta["start"] + (peak - meta["start"]) * 0.5))), int(round(peak)))
+    if swing:
+        aim_swing(keys, hand, backhand=name == "swing_back", fade_from=fade_from)
+    if swing:
+        # A swing can land anywhere on its arc in front: from when the weapon starts across to the peak.
+        active = (int(math.ceil(meta["start"])) + 1, int(round(peak)))
+    else:
+        active = (max(0, int(math.floor(meta["start"] + (peak - meta["start"]) * 0.5))), int(round(peak)))
     return keys, active
 
 
@@ -560,7 +617,9 @@ class Rig:
         # Arms and hands.
         for side in ("l", "r"):
             self.two_bone(f"upperarm_{side}", f"lowerarm_{side}", pose[f"wrist_{side}"], pose[f"elbow_{side}"])
-            fwd = self.dir(f"lowerarm_{side}")
+            # The hand follows the forearm (the wrist kept straight) unless the pose turns it (a swing).
+            fwd = pose.get(f"hand_fwd_{side}")
+            fwd = self.dir(f"lowerarm_{side}") if fwd is None else fwd
             rest_fwd = (self.rest_head(f"middle_01_{side}") - self.rest_head(f"hand_{side}")).normalized()
             rest_palm = self.palm_normal(side, -1.0 if side == "l" else 1.0)
             before = self.pb[f"hand_{side}"].matrix.to_3x3()
@@ -696,7 +755,49 @@ def build(arm, only, keyframed=False):
     return meta
 
 
-def render(arm, out_dir, only):
+def grip_matrix(arm):
+    """Where a held weapon sits, in world space, from the posed right hand: the shaft runs across the
+    closed fist along the knuckle line (pinky to index, +X toward the index), inside the fist a
+    little toward the palm from the knuckles; +Y points the way the knuckles do. The game's weapon_r
+    socket is built from the same bones the same way (UCSWeaponComponent, decision 0029)."""
+    pb, mw = arm.pose.bones, arm.matrix_world
+    head = lambda n: mw @ pb[n].head
+    index, pinky, middle, hand = head("index_01_r"), head("pinky_01_r"), head("middle_01_r"), head("hand_r")
+    tip = head("middle_03_r")
+    x = (index - pinky).normalized()
+    knuckle = (middle - hand).normalized()
+    palmward = tip - middle
+    palmward = (palmward - x * palmward.dot(x)).normalized()
+    y = (knuckle - x * knuckle.dot(x)).normalized()
+    # A club is not held square across the fist: the wrist tips the shaft toward the knuckles.
+    tilt = math.radians(GRIP_TILT_DEG)
+    x, y = (x * math.cos(tilt) + y * math.sin(tilt)).normalized(), (y * math.cos(tilt) - x * math.sin(tilt)).normalized()
+    z = x.cross(y)
+    grip = (index + pinky) * 0.5 + palmward * GRIP_PALMWARD_CM
+    m = Matrix((x, y, z)).transposed().to_4x4()
+    m.translation = grip
+    return m
+
+
+GRIP_PALMWARD_CM = 2.5
+GRIP_TILT_DEG = 45.0
+
+
+def load_weapon(path):
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.fbx(filepath=str(path))
+    new = [o for o in bpy.data.objects if o not in before]
+    weapon = next(o for o in new if o.type == "MESH")
+    for o in new:
+        if o is not weapon:
+            bpy.data.objects.remove(o)
+    weapon.parent = None
+    bpy.context.view_layer.update()
+    print("STRIKES weapon", weapon.name, "dimensions", tuple(round(d, 2) for d in weapon.dimensions), "scale", tuple(weapon.scale))
+    return weapon
+
+
+def render(arm, out_dir, only, weapon=None):
     """Side and front frames of each clip, workbench, for review."""
     out_dir.mkdir(parents=True, exist_ok=True)
     scene = bpy.context.scene
@@ -720,6 +821,10 @@ def render(arm, out_dir, only):
         start, end = (int(v) for v in action.frame_range)
         for f in range(start, end + 1, 2 if end - start > 14 else 1):
             scene.frame_set(f)
+            if weapon is not None:
+                weapon.hide_render = "Weapon" not in action.name
+                scale = weapon.matrix_world.to_scale()
+                weapon.matrix_world = grip_matrix(arm) @ Matrix.Diagonal((*scale, 1.0))
             for label, cam in cams.items():
                 scene.camera = cam
                 scene.render.filepath = str(out_dir / f"{action.name}_{label}_{f:02d}.png")
@@ -791,7 +896,8 @@ def main():
     export(blend, out_dir, todo)
     table.write_text(json.dumps(merge_meta(previous, meta, only), indent=2) + "\n", encoding="utf-8")
     if args.render:
-        render(arm, Path(args.render).resolve(), only)
+        weapon = load_weapon(Path(args.weapon).resolve()) if args.weapon else None
+        render(arm, Path(args.render).resolve(), only, weapon)
     print("STRIKES done")
 
 
