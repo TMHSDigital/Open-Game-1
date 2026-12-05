@@ -24,14 +24,16 @@
 
 A strike here is an authored jab, cross, hook or kick, and the body it lands on reacts through the physics engine: the hit is the momentum the strike carries, and it staggers or knocks a body down by the same rules as a thrown ball or a fall (decision 0025). Two realistic, unclothed figures on a grey grid plane fight it out: one is you, the other a dummy that stands still or fights back.
 
-It is an early prototype, made by one developer, and every design decision, work session and Steam build is recorded in this repository as it happens. The art direction is realistic (decision 0021): the fighters are realistic human bodies, the jab and the cross are motion-captured, and the other strikes are keyframed by script. There is no skin, hair or arena yet, and walking and running still use stand-in clips.
+It is an early prototype, made by one developer, and every design decision, work session and Steam build is recorded in this repository as it happens. The art direction is realistic (decision 0021): the fighters are realistic human bodies, the jab, the cross and the weapon swings are motion-captured, and the other strikes are keyframed by script. There is no skin, hair or arena yet, and walking and running still use stand-in clips.
 
 <table>
 <tr>
-<td width="50%"><img src="site/static/img/fight-straight.webp" alt="The pale fighter's motion-captured cross lands on the orange opponent's face; a yellow mark reads 171 stagger." /></td>
-<td width="50%"><img src="site/static/img/fight-taken.webp" alt="The orange opponent's punch lands on the fighter, who flashes red; a red mark reads 80 stagger, and a stamina bar sits over the opponent's head." /></td>
+<td width="33%"><img src="site/static/img/fight-weapon.webp" alt="The pale fighter swings a rusty pipe into the orange opponent's shoulder, which is bruised purple; an orange mark reads 534 knockdown." /></td>
+<td width="33%"><img src="site/static/img/fight-straight.webp" alt="The pale fighter's motion-captured cross lands on the orange opponent's face; a yellow mark reads 171 stagger." /></td>
+<td width="33%"><img src="site/static/img/fight-taken.webp" alt="The orange opponent's punch lands on the fighter, who flashes red; a red mark reads 80 stagger, and a stamina bar sits over the opponent's head." /></td>
 </tr>
 <tr>
+<td><sub>A forehand with the rusty pipe, from the weapon play-test of 2026-12-05: a knockdown, and the shoulder it struck is bruised.</sub></td>
 <td><sub>The motion-captured cross to the head. The mark gives the size of the hit.</sub></td>
 <td><sub>The opponent fights back: its punch lands, the struck body flashes, and its stamina bar is over its head.</sub></td>
 </tr>
@@ -41,16 +43,16 @@ It is an early prototype, made by one developer, and every design decision, work
 
 | | |
 |---|---|
-| **Phase** | Early prototype. Movement, a physics body that staggers and falls, simulation runs, five strikes (jab, straight, two hooks, a kick), a block and a dodge, stamina, an opponent that fights back, and six blunt weapons to swing. Realistic bodies (decision 0021), motion-captured jab and cross, stand-in walking and running clips. |
+| **Phase** | Early prototype. Movement, a physics body that staggers and falls, simulation runs, five strikes (jab, straight, two hooks, a kick), a block and a dodge, stamina, an opponent that fights back, and six blunt weapons to swing. Realistic bodies (decision 0021), a motion-captured jab, cross and weapon swings, stand-in walking and running clips. |
 | **Engine** | Unreal Engine 5.8, C++ project in [`Game/`](Game/): a start plane, a movement gym and a capture stage |
 | **Latest block** | [Decision 0029](docs/decisions/0029-weapons-are-given-by-the-run-drawn-and-put-away-or-picked-up.md): weapons are given by the run, drawn and put away, or picked up, and never knocked loose |
-| **Steam** | Build 0.1.27 is live on the private development branch; build 0.1.23 is live on the default branch (promoted 2026-11-28); the game is not publicly available yet ([setup checklist](docs/steam/SETUP-CHECKLIST.md), [build history](https://tmhsdigital.github.io/Open-Game-1/builds.html)) |
+| **Steam** | Build 0.1.27 is live on the private development branch; build 0.1.23 is live on the default branch (promoted 2026-11-29 UTC); the game is not publicly available yet ([setup checklist](docs/steam/SETUP-CHECKLIST.md), [build history](https://tmhsdigital.github.io/Open-Game-1/builds.html)) |
 | **Latest devlog** | [Weapons in the game: six blunt weapons to hold, swing, put away, pick up and drop](docs/devlog/2026-12-05-02-put-the-first-blunt-one-handed-weapon-in.md) |
 
 ## In the build
 
 - Fighters stand in an orthodox guard (left hand and foot forward, hands at the face) when an opponent is near. They move in it with short shuffle steps (lead foot first, rear foot after), played backward when backing off, and step sideways to circle, at footwork speed (at most 200 cm/s close to an opponent). The guard holds through the footwork, and the high guard puts the forearms in front of the face.
-- Strikes are authored clips. The jab and the cross are motion-captured (a boxer from the CMU motion capture database, decision 0023) and steered onto the target; the rest are keyframed. The jab snaps out from the guard with the weight shifting into it, the cross turns the hips and pivots the rear heel, the hooks swing the elbow up level with the torso turned, and the kick chambers the knee and drives the foot out. A punch thrown while walking is thrown with the upper body while the legs keep walking.
+- Strikes are authored clips. The jab and the cross are motion-captured (a boxer from the CMU motion capture database, decision 0023) and steered onto the target, and so are the weapon swings (below); the hooks and the kick are keyframed. The jab snaps out from the guard with the weight shifting into it, the cross turns the hips and pivots the rear heel, the hooks swing the elbow up level with the torso turned, and the kick chambers the knee and drives the foot out. A punch thrown while walking is thrown with the upper body while the legs keep walking.
 - A hit shows on the part it struck while the rest keeps its guard: a clean shot to the head snaps it back and rocks the body. Every hit is heard (a heavier sound for a bigger hit, a dull one on the guard), shakes the camera and freezes the world for an instant, longer for a bigger one.
 - Six blunt one-handed weapons (decisions 0028 and 0029): a rusty pipe, a nail bat, a hammer, a crowbar, a tire iron and a police baton (CC0 models by 3dmodelscc0). Held in the right hand, the attack key swings a forehand, and pressed again a backhand: level swings cut from motion-captured swordplay (CMU) and played twice as fast. The whole weapon past the fist can hit, harder than a punch, and its hits stagger, knock down and bruise like any other; a guard takes them by its height. E puts the weapon away at the right hip (you fight bare-handed) and draws it again, or picks up a weapon lying in reach in front (dropping the one you carry); holding E, or G, drops it. A weapon never comes loose on its own, even on a knockdown. The Run tab gives you and the fighting dummies a weapon and lays weapons on the floor; the movement gym has all six beside the start.
 - Every hit that lands bruises the body part it struck: the part darkens toward red, then purple, as hits add up, and stays bruised until the reset (Settings, Show bruises, hides it).
@@ -59,8 +61,8 @@ It is an early prototype, made by one developer, and every design decision, work
 - The attack key throws a jab, and pressed again straight after, a straight: a one-two. A strike's recovery can be cut short by the next strike, so combinations flow, and a strike pressed while one is still under way is kept and thrown as soon as it can be, so a one-two pressed a little early still lands. Pressed while moving sideways near an opponent it throws a hook from that side. The kick key throws a front kick, slow and heavy, struck with the foot. Every strike goes for the nearest opponent in front of you and steps in when it is out of reach.
 - Near an opponent you face it, and backing off is slower than going forward. Holding the block standing raises the high guard and crouched the body guard (decision 0026): each takes most of a hit from in front at its own height, split at the upper chest, and only some of one at the other height. The dodge is a quick step with no immunity: a punch misses because you are no longer where it was going.
 - Strikes, dodges and hits taken on the guard cost stamina, shown as a bar under the middle of the screen and over a fighting opponent's head. It comes back after a short pause. Out of it, strikes are slower and weaker and the guard drops until some is back.
-- A dummy set to fight back closes in, draws back slowly (its tell) and throws a jab, a one-two, a hook or a kick in a fixed order, then backs off and circles. It holds off when its own stamina is low and waits while you are down.
-- The pause screen's Settings tab, grouped as Look, Display, Audio, Controls and Game: mouse and stick sensitivity, invert Y, field of view, a reticle (a dot at the middle of the screen that lights up when a strike would go for someone), camera shake strength, the hit pause (how long the world freezes on a landed hit, down to none), master volume, hold or toggle for block and sprint (a toggled guard drops when the guard has to and stays down until pressed again; switching back to hold lets go of a guard or sprint a press had left on), and pausing when the window loses focus.
+- A dummy set to fight back closes in, draws back slowly (its tell) and throws, in a fixed order, a jab, a one-two, a right hook, a kick and a jab with a left hook, then backs off and circles. Against a crouched target it kicks instead, and an armed dummy swings its weapon (a forehand for the jab, a backhand for the straight). It holds off when its own stamina is low and waits while you are down.
+- The pause screen's Settings tab, grouped as Look, Display, Audio, Controls and Game: mouse and stick sensitivity, invert Y, field of view, a reticle (a dot at the middle of the screen that lights up when a strike would go for someone), camera shake strength, the hit pause (how long the world freezes on a landed hit, down to none), whether bruises show, master volume, hold or toggle for block and sprint (a toggled guard drops when the guard has to and stays down until pressed again; switching back to hold lets go of a guard or sprint a press had left on), and pausing when the window loses focus.
 - Walking into a loose prop shoves it along by the same nudge whatever it weighs; it no longer throws a light box across the map.
 - The pause screen's Run tab sets a run up: the map, how many dummies and where they stand, whether they fight back and how long their wind-up is, stamina on or off and how fast it recovers, ball launchers, a time limit and a knockdown goal. A run ends with its results: hits dealt and taken, strikes thrown and landed, by move, strikes taken on a guard, their strikes, dodges, and how often you ran out of stamina. Finished runs are kept on this machine (the last 200, in `Saved/Runs/History.jsonl`), and the Run tab shows the best run with the setup being edited and the most recent ones.
 
@@ -148,8 +150,13 @@ The game's design is being worked out in the open. A few of the open questions, 
 ## Repository map
 
 ```
-Game/             Unreal Engine 5.8 project (C++ module CombatSimulator with runs, the opponent, hit feedback and the play-test runner; CSCharacter plugin with the character, its physics body, punch and guard; dev-only CSCapture module)
-Art/              Blender sources (the base character is built by script)
+Game/             Unreal Engine 5.8 project: C++ module CombatSimulator (runs, the opponent, hit feedback,
+                  the pause screen and settings, the play-test runner); CSCharacter plugin (the character, its
+                  physics body, strikes, guard, stamina, bruising and weapons); dev-only CSCapture module;
+                  Content/Python/ scripts that generate the maps, input and other assets
+Art/              Blender sources (the base character and strikes are built by script); Art/ThirdParty/ for
+                  third-party sources (the weapon models, impact sounds)
+assets/           THIRD_PARTY.csv, the third-party asset ledger that CREDITS.md is generated from
 docs/decisions/   Numbered decision records
 docs/devlog/      Session entries and their images
 docs/captures/    Fixed-camera definitions and capture index
@@ -157,8 +164,11 @@ docs/steam/       Setup checklist, build history, release workflow
 tools/og/         Python tooling: secrets, assets, decisions, sessions, site
 tools/ue/         Build, test, package, capture and play-test scripts
 tools/steam/      Gated Steam release script and its tests
+tools/hooks/      Git hooks (secrets, asset and decision checks; Git LFS)
+tools/tests/      Tests for the Python tooling
 steam/templates/  SteamPipe build configs (no IDs)
 site/             Devlog site templates
+.github/          CI (checks, the Pages deploy) and Dependabot
 .claude/skills/   Project skills for Claude Code
 ```
 
@@ -167,9 +177,9 @@ site/             Devlog site templates
 The project is developed on Windows. A fresh clone needs these steps once; the second one matters most, because without it commits are not scanned before they are made:
 
 1. Install [Git LFS](https://git-lfs.com/) and run `git lfs install` (models, maps and Unreal assets are LFS files).
-2. Enable the commit hook: `git config core.hooksPath tools/hooks`. It runs the secrets scan, the asset license check and the decisions check on every commit, and carries the Git LFS hooks.
+2. Enable the commit hooks: `git config core.hooksPath tools/hooks`. They run the secrets scan, the asset license check and the decisions check on every commit, scan the commit message for secrets, and carry the Git LFS hooks.
 3. Install [uv](https://docs.astral.sh/uv/) and PowerShell 7. Check the tooling with `uv run --project tools pytest tools/tests -q` and `pwsh tools/steam/test-release.ps1`.
-4. To build the game: Unreal Engine 5.8 (set the `UE_ROOT` environment variable if it is not in the default location, see [`docs/TOOLS.md`](docs/TOOLS.md)) and Blender for the character build.
+4. To build the game: Unreal Engine 5.8 (set `UE_ROOT`, as an environment variable or in `.env`, if it is not in the default location, see [`docs/TOOLS.md`](docs/TOOLS.md)) and Blender for the character build.
 5. Steam uploads read their IDs from a local `.env` (copy `.env.example`); that file is never committed.
 
 ## Contributing

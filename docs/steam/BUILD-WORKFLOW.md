@@ -19,7 +19,7 @@ Steam setup still to do is in [SETUP-CHECKLIST.md](SETUP-CHECKLIST.md). The uplo
 | `dev` | `pwsh tools/steam/release.ps1 dev` | Claude or owner |
 | `promoted <ver>` | `pwsh tools/steam/release.ps1 promoted 0.1.4` | Claude or the owner, after the owner set it live (decision 0024) |
 
-Claude Code runs the development-branch steps (`dev`, `upload-only`, `preview`) since decision 0014, and records a promotion since decision 0024. Inside Claude Code, `promoted` first asks steamcmd which BuildID is live on the default (public) branch and refuses (exit 40, nothing recorded) unless it is that version's. No mode can set `default` live, so the public branch stays with the owner. steamcmd uses the owner's cached login; if Steam asks for a password or a Steam Guard code the upload fails and the owner logs in to steamcmd again.
+Claude Code runs the development-branch steps (`dev`, `upload-only`, `preview`) since decision 0014, and records a promotion since decision 0024. Inside Claude Code, `promoted` asks steamcmd which BuildID is live on the default (public) branch, after its own checks (not already recorded, on `main`, no unfilled `[narrative]` marker), and refuses (exit 40, nothing recorded) unless it is that version's. No mode can set `default` live, so the public branch stays with the owner. steamcmd uses the owner's cached login. Inside Claude Code (`CLAUDECODE` set) an upload passes `+@NoPromptForPassword 1`, so if Steam asks for a password or a Steam Guard code the upload fails and the owner logs in to steamcmd again; run from the owner's own terminal, steamcmd prompts instead.
 
 ## Modes
 
@@ -33,7 +33,7 @@ Claude Code runs the development-branch steps (`dev`, `upload-only`, `preview`) 
 | `promote <ver>` | drafts the promotion into the gitignored `_release/<ver>/`: `post.bbcode`, `patch-notes.md`, `github-release.md`, `checklist.md`. Changes nothing on Steam or in tracked files |
 | `promoted <ver>` | after the owner set the build live on `default` and published the post: secret-scans every file in `_release/<ver>/` (a finding exits 1 with nothing recorded), then sets `default_live_utc` in the ledger, stamps the previous default build as replaced, turns the GitHub prerelease into a full release marked Latest with the published text, records a `steam-default` deployment. Run from `main` only (exit 11 otherwise, as gate 1): the ledger commit is pushed to `main`. If that commit or its push fails, the ledger change is undone and the run exits 1, so it can be run again |
 
-Switches for every mode: `-SkipPackage` (reuse the last package in `E:\CombatSimulatorBuilds\Windows`), `-Notes "text"` (added to the build description, the ledger and the release notes; secret-scanned in gate 7, before any upload).
+Switches for every mode: `-SkipPackage` (reuse the last package in the package folder: `CS_PACKAGE_DIR`, default `E:\CombatSimulatorBuilds\Windows`), `-Notes "text"` (added to the build description, the ledger and the release notes; secret-scanned in gate 7, before any upload).
 
 `-Branch` is not a choice: the only accepted value is `development` (surrounding spaces are trimmed). `default` and `public` in any case, any other branch name, and anything that is not a plain lowercase name are refused with exit 40, because no script sets `default` live and the ledger only has `development` and `default` columns.
 
@@ -78,14 +78,14 @@ The bump commit stays local until steamcmd reports a BuildID. If the bump commit
 
 ## Staging and the VDFs
 
-`tools/ue/package.ps1 -Config Shipping` archives into `E:\CombatSimulatorBuilds\Windows`, which UAT does not clean between configurations: it can still hold a Development exe, `.pdb` symbols, logs and `Saved/` from test runs. The release therefore copies the Shipping package into a freshly recreated `_scratch/steam/content` and skips:
+`tools/ue/package.ps1 -Config Shipping` archives into the package folder (`CS_PACKAGE_DIR`, default `E:\CombatSimulatorBuilds\Windows`), which UAT does not clean between configurations: it can still hold a Development exe, `.pdb` symbols, logs and `Saved/` from test runs. The release therefore copies the Shipping package into a freshly recreated `_scratch/steam/content` and skips:
 
 - `*.pdb`, `*.sym`, `*.psym`, `*.debug`, `*.dmp`, `*.log`
 - `steam_appid.txt`, `Manifest_*.txt`
 - anything under a `Saved` or `Intermediate` folder
 - non-Shipping project executables under `Binaries` (for example a stale `CombatSimulator.exe` from a Development package)
 
-The per-run VDFs are rendered into `_scratch/steam/` from `steam/templates/app_build.vdf` and `steam/templates/depot_build.vdf`, with IDs from the environment and single backslashes. The depot VDF excludes the same patterns again (`*.pdb`, `*.log`, `steam_appid.txt`, `Saved\*`, `Intermediate\*` and more). The templates never hold real IDs.
+The per-run VDFs are rendered into `_scratch/steam/` from `steam/templates/app_build.vdf` and `steam/templates/depot_build.vdf`, with IDs from the environment and single backslashes. The depot VDF excludes most of the same patterns again (`*.pdb`, `*.sym`, `*.log`, `steam_appid.txt`, `Saved\*`, `Intermediate\*` and more); `*.psym`, which staging skips, is not yet among them (issue #118). The templates never hold real IDs.
 
 ## First build
 
