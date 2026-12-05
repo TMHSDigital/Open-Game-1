@@ -14,6 +14,7 @@ class UCSGuardComponent;
 class UCSStaminaComponent;
 class UCSPhysicsBodyComponent;
 class UCSStrikeComponent;
+class UCSWeaponComponent;
 class UPhysicalAnimationComponent;
 class UCSSpringArmComponent;
 class UCSMovementTuning;
@@ -154,6 +155,9 @@ public:
 
 	/** Damage per body part, shown as bruises (decision 0027). */
 	UCSDamageComponent* GetDamage() const { return Damage; }
+
+	/** The weapon the fighter carries, if any (decision 0029). */
+	UCSWeaponComponent* GetWeapons() const { return Weapons; }
 
 	/** Throws Move (UCSStrikeComponent::StartMove), as the keys do. Returns whether it started. */
 	UFUNCTION(BlueprintCallable, Category = "CS|Strike")
@@ -425,6 +429,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = "CS|Damage")
 	TObjectPtr<UCSDamageComponent> Damage;
+
+	UPROPERTY(VisibleAnywhere, Category = "CS|Weapon")
+	TObjectPtr<UCSWeaponComponent> Weapons;
 
 	bool bCombatStance = false;
 	/** Distance to the nearest other standing character, cm, from the last UpdateCombatStance (huge: none). */

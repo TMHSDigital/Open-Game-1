@@ -14,6 +14,7 @@
 #include "CSDamageComponent.h"
 #include "CSMovementTuning.h"
 #include "CSPhysicsBodyComponent.h"
+#include "CSWeaponComponent.h"
 #include "CSStrikeComponent.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/SkeletalMesh.h"
@@ -117,6 +118,7 @@ ACSCharacter::ACSCharacter(const FObjectInitializer& ObjectInitializer)
 	Guard = CreateDefaultSubobject<UCSGuardComponent>(TEXT("Guard"));
 	Stamina = CreateDefaultSubobject<UCSStaminaComponent>(TEXT("Stamina"));
 	Damage = CreateDefaultSubobject<UCSDamageComponent>(TEXT("Damage"));
+	Weapons = CreateDefaultSubobject<UCSWeaponComponent>(TEXT("Weapons"));
 }
 
 const UCSMovementTuning& ACSCharacter::GetActiveTuning() const

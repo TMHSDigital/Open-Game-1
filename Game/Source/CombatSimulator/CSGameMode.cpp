@@ -1,4 +1,5 @@
 #include "CSGameMode.h"
+#include "CSWeapon.h"
 
 #include "CSCharacter.h"
 #include "CSDevTools.h"
@@ -99,7 +100,8 @@ void ACSGameMode::BeginPlay()
 	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
 	{
 		const UPrimitiveComponent* Root = Cast<UPrimitiveComponent>(It->GetRootComponent());
-		if (Root && Root->IsSimulatingPhysics() && !It->IsA<ACharacter>() && !It->IsA<ACSHitBall>())
+		// Weapons go back by their own rule (ACSWeapon::ResetAll): one may be in a hand at the reset.
+		if (Root && Root->IsSimulatingPhysics() && !It->IsA<ACharacter>() && !It->IsA<ACSHitBall>() && !It->IsA<ACSWeapon>())
 		{
 			PropHomes.Add(*It, It->GetActorTransform());
 		}
@@ -364,6 +366,8 @@ void ACSGameMode::ResetPlaygroundInternal(const TArray<FDummyRespawn>* Replaceme
 		return;
 	}
 	const int32 Balls = ACSHitBall::RemoveAll(World);
+	// Before the fighters holding them are replaced.
+	ACSWeapon::ResetAll(World);
 
 	int32 Props = 0;
 	for (const TPair<TWeakObjectPtr<AActor>, FTransform>& Home : PropHomes)
