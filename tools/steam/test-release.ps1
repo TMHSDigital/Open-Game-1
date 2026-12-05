@@ -220,6 +220,19 @@ try {
     Check 'env.ps1 reads a key from a .env file when the variable is not set' ("$fromFile" -eq 'D:\Engines\UE_5.8') "$fromFile"
     Check 'env.ps1: an empty .env value counts as not set' (-not "$emptyKey") "$emptyKey"
     Check 'env.ps1: the environment variable wins over .env' ("$fromEnv" -eq (Join-Path $tmp 'FromEnvironment')) "$fromEnv"
+    # An editor counts as having this project open only for this checkout's .uproject (issue 137).
+    $matcher = & pwsh -NoProfile -Command @"
+. '$envScript'
+`$p = 'D:\Work\Open-Game-1\Game\CombatSimulator.uproject'
+@(
+  (Test-OpensProject '"C:\UE\UnrealEditor.exe" "D:\Work\Open-Game-1\Game\CombatSimulator.uproject" -game' `$p),
+  (Test-OpensProject 'UnrealEditor-Cmd.exe d:/work/open-game-1//game/combatsimulator.uproject -ExecCmds=x' `$p),
+  (Test-OpensProject 'UnrealEditor-Cmd.exe "E:\.flights\Open-Game-1\wt\Game\CombatSimulator.uproject"' `$p),
+  (Test-OpensProject '' `$p)
+) -join ','
+"@
+    Check 'env.ps1: an editor opening this checkout''s uproject matches, any case or slash' ("$matcher" -match '^True,True,') "$matcher"
+    Check 'env.ps1: an editor opening another checkout''s uproject, or no command line, does not' ("$matcher" -match ',False,False$') "$matcher"
     Check 'Next version bumps the build number' ((Get-NextVersion '0.1.0') -eq '0.1.1')
 
     # Gate 11's start check on a real process (issue 39): no exe, and an exe that exits without a

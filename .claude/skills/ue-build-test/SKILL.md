@@ -12,7 +12,7 @@ The Unreal project is `Game/CombatSimulator.uproject`. All scripts live in `tool
 
 1. Check `Game/CombatSimulator.uproject` exists. If not, the project has not been created yet; stop and say so.
 2. Decide whether this is a **header change**: any edit to a `.h` file, or any new or changed `UPROPERTY`, `UFUNCTION`, `UCLASS`, `USTRUCT`, `UENUM`. Header changes need the editor closed and a full build. Live Coding is only safe for `.cpp` function bodies.
-3. If C++ files were added, removed or renamed, or a `.Build.cs` changed, run `pwsh tools/ue/genprojects.ps1` first.
+3. If C++ files were added, removed or renamed: UnrealBuildTool reuses its cached makefile and can report "Target is up to date" without the new file (on this drive adding a file does not change its folder's time). Before `build.ps1`, touch the module's `.Build.cs` (`(Get-Item <path>.Build.cs).LastWriteTime = Get-Date`), which makes UBT rebuild the makefile; deleting `Game/Intermediate/Build/Win64/x64/CombatSimulatorEditor/Development/Makefile.bin` does the same. `pwsh tools/ue/genprojects.ps1` only regenerates the Visual Studio / Rider solution: run it as well when an IDE should see the file, but it does not fix the build.
 
 ## Build
 

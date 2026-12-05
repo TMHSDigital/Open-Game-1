@@ -113,6 +113,15 @@ function Invoke-Native {
     }
 }
 
+# True when a process command line opens this checkout's .uproject. The full path is compared, with
+# case, slash direction and doubled separators normalised, so an editor or test run in another
+# checkout or worktree of the repo does not count (issue 137).
+function Test-OpensProject([string]$CommandLine, [string]$ProjectPath = $Proj) {
+    if (-not $CommandLine -or -not $ProjectPath) { return $false }
+    $norm = { param($s) ($s -replace '[\\/]+', '\').ToLowerInvariant() }
+    (& $norm $CommandLine).Contains((& $norm ([IO.Path]::GetFullPath($ProjectPath))))
+}
+
 # Returns UnrealEditor processes that have this project open. -Headless returns the console
 # variant instead (UnrealEditor-Cmd.exe: test.ps1, commandlets), which locks the module DLLs just
 # the same but has no window to close.
@@ -122,7 +131,7 @@ function Get-ProjectEditorProcess {
     $all = Get-CimInstance Win32_Process -Filter "Name = '$exe'" -ErrorAction SilentlyContinue
     # The leading comma stops PowerShell unrolling an empty array to $null, which would
     # make callers' .Count throw under Set-StrictMode.
-    , @($all | Where-Object { $_.CommandLine -and $_.CommandLine -like "*$ProjectName.uproject*" })
+    , @($all | Where-Object { Test-OpensProject $_.CommandLine })
 }
 
 # Throws if a headless editor has this project open (it would make a build fail with "file in use").
