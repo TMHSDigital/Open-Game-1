@@ -14,6 +14,31 @@ class UCSRunDirector;
 class UCSMovementTuning;
 
 /**
+ * A dummy a reset removes, to be spawned again: what it was and where. A USTRUCT held in UPROPERTY
+ * arrays, so its class and tuning stay loaded while the dummies that used them are gone (issue #102).
+ */
+USTRUCT()
+struct FCSDummyRespawn
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TSubclassOf<ACSTargetDummy> Class;
+
+	UPROPERTY()
+	FTransform Home;
+
+	UPROPERTY()
+	TObjectPtr<UCSMovementTuning> Tuning;
+
+	UPROPERTY()
+	TArray<FName> Tags;
+
+	UPROPERTY()
+	FLinearColor Tint = FLinearColor(0.85f, 0.45f, 0.2f);
+};
+
+/**
  * The game's default game mode (GlobalDefaultGameMode in DefaultEngine.ini), used by every map that
  * does not override it: L_Plane, L_MovementGym and L_CaptureStage.
  *
@@ -156,26 +181,23 @@ private:
 	/** Where each physics prop was when the map loaded. */
 	TMap<TWeakObjectPtr<AActor>, FTransform> PropHomes;
 
-	/** A dummy removed by a reset, to be spawned again at the start of the next frame. */
-	struct FDummyRespawn
-	{
-		TSubclassOf<ACSTargetDummy> Class;
-		FTransform Home;
-		TWeakObjectPtr<UCSMovementTuning> Tuning;
-		TArray<FName> Tags;
-		FLinearColor Tint = FLinearColor(0.85f, 0.45f, 0.2f);
-	};
-	TArray<FDummyRespawn> PendingDummies;
+	using FDummyRespawn = FCSDummyRespawn;
+
+	/** Dummies removed by a reset, spawned again at the start of the next frame. */
+	UPROPERTY(Transient)
+	TArray<FCSDummyRespawn> PendingDummies;
 
 	/**
 	 * The dummies a plain reset brings back: the map's, or a run's once one has put its own. Kept
 	 * here rather than read from the dummies still alive, so a dummy that fell out of the world
 	 * comes back too.
 	 */
-	TArray<FDummyRespawn> PlaygroundDummies;
+	UPROPERTY(Transient)
+	TArray<FCSDummyRespawn> PlaygroundDummies;
 
 	/** The dummies the map was made with, noted when play began, for ResetPlaygroundToMap. */
-	TArray<FDummyRespawn> MapDummies;
+	UPROPERTY(Transient)
+	TArray<FCSDummyRespawn> MapDummies;
 
 	/** The reset. Replacement null: every dummy comes back on its own spot. Otherwise Replacement comes back instead. */
 	void ResetPlaygroundInternal(const TArray<FDummyRespawn>* Replacement);

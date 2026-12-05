@@ -40,7 +40,16 @@ public:
 
 	void SetDraftMap(const FString& Map, bool bSave);
 
-	void SaveDraft() const;
+	void SaveDraft();
+
+	/**
+	 * Writes the draft if a change made with bSave false (a slider step in a drag) is not saved yet.
+	 * The pause screen calls it when it closes, as the settings do (issue #105).
+	 */
+	void SaveDraftIfChanged();
+
+	/** A change to the draft is not written yet. */
+	bool IsDraftUnsaved() const { return bDraftUnsaved; }
 
 	/** A run to start as soon as the next map is up. */
 	void SetPending(const FCSRunSetup& Setup) { Pending = Setup; }
@@ -71,4 +80,5 @@ private:
 	TOptional<FCSRunSetup> Pending;
 	FString LastLoadNote;
 	FCSRunHistory History;
+	bool bDraftUnsaved = false;
 };

@@ -106,6 +106,15 @@ public:
 	/** A hit-stop is holding the world now. */
 	bool IsHitStopActive() const { return HitStopUntil > 0.0; }
 
+	/** Holds the world at HitStopDilation for Seconds of real time (what a landed punch does). False when nothing was held. */
+	bool BeginHitStop(float Seconds);
+
+	/**
+	 * Ends a hit-stop. The time dilation goes back to what it was before, unless something else set
+	 * it while the hit-stop was on (a play-test step): that change is left alone (issue #103).
+	 */
+	void EndHitStop();
+
 	/** How far a character's flash has come back, 1 at the hit, 0 when over or never hit. */
 	float GetFlashWeight(const ACSCharacter* Character) const;
 
@@ -130,7 +139,6 @@ private:
 	void HandleStrikeLanded(ACSCharacter* Attacker, AActor* Victim, ECSContactResult Result);
 	void StartFlash(ACSCharacter* Victim);
 	void UpdateFlashes(double Now);
-	void EndHitStop();
 	void DrawMarks(AHUD* HUD, UCanvas* Canvas);
 	/**
 	 * Stamina bars: the player's under the middle of the screen, and one over the head of each
@@ -147,6 +155,8 @@ private:
 	float LastDealtSize = 0.f;
 	void Shake(float Size, float Scale);
 	float DilationBefore = 1.f;
+	/** The dilation the hit-stop put on the world. */
+	float HitStopSetDilation = 1.f;
 
 	/** The hit sounds, loaded in BeginPlay and kept loaded. */
 	UPROPERTY(Transient)

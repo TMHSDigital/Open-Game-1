@@ -192,18 +192,27 @@ void UCSHitFeedback::HandleStrikeLanded(ACSCharacter* Attacker, AActor* Victim, 
 	{
 		return;
 	}
-	AWorldSettings* Settings = World->GetWorldSettings();
-	const float Seconds = HitStopFor(LastDealtSize);
+	// Hit pause set to 0: the world's time is left alone.
+	BeginHitStop(HitStopFor(LastDealtSize));
+}
+
+bool UCSHitFeedback::BeginHitStop(float Seconds)
+{
+	UWorld* World = GetWorld();
+	AWorldSettings* Settings = World ? World->GetWorldSettings() : nullptr;
 	if (!Settings || Seconds <= 0.f)
 	{
-		return;  // Hit pause set to 0: the world's time is left alone
+		return false;
 	}
 	if (HitStopUntil <= 0.0)
 	{
 		DilationBefore = Settings->TimeDilation;
 	}
 	Settings->SetTimeDilation(HitStopDilation);
+	// What the world settings made of it (they clamp), so EndHitStop can tell whether it still holds.
+	HitStopSetDilation = Settings->TimeDilation;
 	HitStopUntil = FPlatformTime::Seconds() + Seconds;
+	return true;
 }
 
 void UCSHitFeedback::EndHitStop()
@@ -213,7 +222,9 @@ void UCSHitFeedback::EndHitStop()
 		return;
 	}
 	HitStopUntil = 0.0;
-	if (AWorldSettings* Settings = GetWorld() ? GetWorld()->GetWorldSettings() : nullptr)
+	AWorldSettings* Settings = GetWorld() ? GetWorld()->GetWorldSettings() : nullptr;
+	// Only the hit-stop's own dilation is undone: a change made meanwhile by someone else stands.
+	if (Settings && FMath::IsNearlyEqual(Settings->TimeDilation, HitStopSetDilation, 1.e-4f))
 	{
 		Settings->SetTimeDilation(DilationBefore);
 	}
