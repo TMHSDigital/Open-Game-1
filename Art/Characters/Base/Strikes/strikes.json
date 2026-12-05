@@ -274,5 +274,101 @@
       ]
     },
     "keys_sha1": "99278884679cb7181d5f2588e02f9b6bee28637b"
+  },
+  "A_Strike_WeaponForehand": {
+    "frames": 17,
+    "seconds": 0.5333,
+    "active": {
+      "start": 0.0667,
+      "end": 0.2333
+    },
+    "loop": false,
+    "stride_cm_s": 0.0,
+    "checks": {
+      "fist_l": [
+        22.1,
+        -29.9,
+        159.0
+      ],
+      "fist_r": [
+        0.7,
+        -71.8,
+        143.8
+      ],
+      "foot_r": [
+        -22.7,
+        9.4,
+        0.9
+      ],
+      "shoulder_l": [
+        29.1,
+        -4.7,
+        136.9
+      ],
+      "elbow_l": [
+        32.2,
+        -26.1,
+        121.3
+      ],
+      "shoulder_r": [
+        -13.3,
+        -9.3,
+        140.7
+      ],
+      "elbow_r": [
+        -7.6,
+        -35.1,
+        143.6
+      ]
+    },
+    "keys_sha1": "87b47f604b4a771b7888789c98ceafe1a46fd29c"
+  },
+  "A_Strike_WeaponBackhand": {
+    "frames": 17,
+    "seconds": 0.5333,
+    "active": {
+      "start": 0.0667,
+      "end": 0.2333
+    },
+    "loop": false,
+    "stride_cm_s": 0.0,
+    "checks": {
+      "fist_l": [
+        4.1,
+        -49.8,
+        140.3
+      ],
+      "fist_r": [
+        -66.1,
+        -21.8,
+        120.8
+      ],
+      "foot_r": [
+        -25.9,
+        16.1,
+        0.9
+      ],
+      "shoulder_l": [
+        -1.8,
+        -18.2,
+        136.4
+      ],
+      "elbow_l": [
+        14.0,
+        -21.4,
+        115.2
+      ],
+      "shoulder_r": [
+        -19.3,
+        20.9,
+        138.4
+      ],
+      "elbow_r": [
+        -38.7,
+        4.0,
+        131.4
+      ]
+    },
+    "keys_sha1": "8dc96bcb36e3c0f14ce372924091cafeee0a8380"
   }
 }
