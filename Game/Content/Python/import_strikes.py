@@ -80,18 +80,24 @@ def main():
             if f.read(64).startswith(b"version https://git-lfs"):
                 raise RuntimeError(path + " is a Git LFS pointer; run git lfs pull")
         imported = import_clip(path, skeleton)
-        anim = unreal.load_asset(asset_path)
-        if not isinstance(anim, unreal.AnimSequence):
-            # Interchange names an animation-only import after the file's take; find it.
-            seqs = [unreal.load_asset(p.split(".")[0]) for p in imported]
-            seqs = [s for s in seqs if isinstance(s, unreal.AnimSequence)]
-            if not seqs:
-                raise RuntimeError("no AnimSequence from " + path + ": " + repr(imported))
-            anim = seqs[0]
-            if anim.get_path_name().split(".")[0] != asset_path:
-                unreal.EditorAssetLibrary.delete_asset(asset_path) if unreal.EditorAssetLibrary.does_asset_exist(asset_path) else None
-                unreal.EditorAssetLibrary.rename_asset(anim.get_path_name().split(".")[0], asset_path)
-                anim = unreal.load_asset(asset_path)
+        # Only what this import made counts. A failed import raises nothing and leaves the old clip in
+        # place, which must not then be tagged with the new keys and skipped from then on (#131).
+        seqs = [unreal.load_asset(p.split(".")[0]) for p in imported]
+        seqs = [s for s in seqs if isinstance(s, unreal.AnimSequence)]
+        if not seqs:
+            raise RuntimeError("no AnimSequence from " + path + ": " + repr(imported))
+        # Interchange may name an animation-only import after the file's take: move it into place.
+        anim = next((s for s in seqs if s.get_path_name().split(".")[0] == asset_path), seqs[0])
+        made = anim.get_path_name().split(".")[0]
+        if made != asset_path:
+            lib = unreal.EditorAssetLibrary
+            if lib.does_asset_exist(asset_path) and not lib.delete_asset(asset_path):
+                raise RuntimeError("could not delete the old " + asset_path + " to put " + made + " in its place")
+            if not lib.rename_asset(made, asset_path):
+                raise RuntimeError("could not rename " + made + " to " + asset_path)
+            anim = unreal.load_asset(asset_path)
+            if not isinstance(anim, unreal.AnimSequence):
+                raise RuntimeError("no AnimSequence at " + asset_path + " after renaming " + made)
         anim.set_editor_property("enable_root_motion", False)
         length = anim.get_play_length()
         log("%s: %.3f s (built %.3f s), skeleton %s" % (name, length, info["seconds"], anim.get_editor_property("skeleton").get_name()))
