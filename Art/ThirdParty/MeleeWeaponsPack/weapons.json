@@ -1,0 +1,68 @@
+{
+  "RustyPipe": {
+    "folder": "Rusty_pipe",
+    "display_name": "Rusty pipe",
+    "length_cm": 47.1,
+    "behind_grip_cm": 7.0,
+    "width_cm": 9.6,
+    "depth_cm": 4.0,
+    "strike_start_cm": 25.9,
+    "strike_end_cm": 47.1,
+    "strike_radius_cm": 4.8
+  },
+  "NailBat": {
+    "folder": "NailBat",
+    "display_name": "Nail bat",
+    "length_cm": 77.8,
+    "behind_grip_cm": 7.0,
+    "width_cm": 18.1,
+    "depth_cm": 16.9,
+    "strike_start_cm": 42.8,
+    "strike_end_cm": 77.8,
+    "strike_radius_cm": 9.1
+  },
+  "Hammer": {
+    "folder": "Hammer",
+    "display_name": "Hammer",
+    "length_cm": 18.5,
+    "behind_grip_cm": 7.0,
+    "width_cm": 8.4,
+    "depth_cm": 3.2,
+    "strike_start_cm": 8.5,
+    "strike_end_cm": 18.5,
+    "strike_radius_cm": 4.2
+  },
+  "Crowbar": {
+    "folder": "Crowbar",
+    "display_name": "Crowbar",
+    "length_cm": 53.7,
+    "behind_grip_cm": 7.0,
+    "width_cm": 13.5,
+    "depth_cm": 3.0,
+    "strike_start_cm": 29.5,
+    "strike_end_cm": 53.7,
+    "strike_radius_cm": 5.1
+  },
+  "TireIron": {
+    "folder": "TireIron",
+    "display_name": "Tire iron",
+    "length_cm": 30.9,
+    "behind_grip_cm": 7.0,
+    "width_cm": 12.7,
+    "depth_cm": 2.6,
+    "strike_start_cm": 20.9,
+    "strike_end_cm": 30.9,
+    "strike_radius_cm": 6.2
+  },
+  "PoliceBaton": {
+    "folder": "PoliceBaton",
+    "display_name": "Police baton",
+    "length_cm": 51.8,
+    "behind_grip_cm": 7.0,
+    "width_cm": 3.3,
+    "depth_cm": 14.0,
+    "strike_start_cm": 28.5,
+    "strike_end_cm": 51.8,
+    "strike_radius_cm": 7.0
+  }
+}
