@@ -12,6 +12,7 @@ document.querySelectorAll(".cam").forEach(function (cam) {
     img.src = s.src;
     img.alt = cam.getAttribute("data-camera") + " on " + s.date;
     label.textContent = s.date + " (" + (i + 1) + " of " + shots.length + ")";
+    range.setAttribute("aria-valuetext", label.textContent);
   }
   range.max = shots.length - 1;
   range.value = shots.length - 1;

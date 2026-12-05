@@ -81,7 +81,7 @@ figcaption { font-size: .86rem; color: var(--muted); margin-top: .45rem; }
 .flow li { padding: .35rem 0 .55rem .3rem; }
 .flow li::marker { font-family: var(--mono); color: var(--dummy); font-weight: 700; }
 
-.moves { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; margin-top: 2rem; }
+.moves { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.2rem; margin-top: 2rem; }
 .in-build ul { padding-left: 1.2rem; max-width: 52rem; }
 .in-build li { margin: .45rem 0; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 2.5rem; }
@@ -132,5 +132,5 @@ td.id { white-space: nowrap; font-family: var(--mono); font-size: .86rem; }
   .builds td:last-child { margin-top: .35rem; }
   .builds td:not(:last-child) br { display: none; }
   .builds td:not(:last-child) .meta { margin-left: .4rem; }
-    h2 { font-size: 1.2rem; }
+  h2 { font-size: 1.2rem; }
 }
