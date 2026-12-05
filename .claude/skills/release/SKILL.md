@@ -11,7 +11,13 @@ Full reference: `docs/steam/BUILD-WORKFLOW.md`. History: `docs/steam/BUILDS.md`.
 ## Rules
 
 - Claude runs `dry-run`, `status`, `promote <ver>` and the test script `tools/steam/test-release.ps1`, the development-branch uploads in the next rule, and `promoted <ver>` once the owner has set that build live on default.
-- Claude runs `dev`, `upload-only` and `preview` itself, always through `tools/steam/release.ps1` and never by calling steamcmd directly or skipping a gate (decision 0014). Claude never sets `default` live. Inside Claude Code, `promoted` (decision 0024) first checks with steamcmd that the build is live on the default branch and refuses with exit 40 otherwise, recording nothing. If steamcmd asks for a password or a Steam Guard code, stop and ask the owner to log in to steamcmd; never handle the credentials.
+- Claude runs `dev`, `upload-only` and `preview` itself, always through `tools/steam/release.ps1` and never by calling steamcmd directly or skipping a gate (decision 0014). Claude never sets `default` live. Inside Claude Code, `promoted` (decision 0024) also checks with steamcmd that the build is live on the default branch and refuses with exit 40 otherwise, recording nothing. It runs its checks in this order, and the first failure stops it with nothing recorded:
+  1. The version has a build in the ledger, and is not already recorded live on default (exit 1).
+  2. On `main` (exit 11).
+  3. `git fetch origin main` works, and local `main` is exactly `origin/main`, neither ahead nor behind (exit 13).
+  4. No `[narrative]` marker is left in the drafts (exit 1).
+  5. Inside Claude Code only: steamcmd shows the build live on default (exit 40).
+  6. `og secrets` finds nothing in `_release/<ver>/` (exit 1). If steamcmd asks for a password or a Steam Guard code, stop and ask the owner to log in to steamcmd; never handle the credentials.
 - Never pass the script's test-only switches (`-SkipGitGates`, `-CheckCommand`, `-LedgerPath`, `-RepoDir`, `-NoGitHub`, `-WorkDir`, `-BuildDir`). They exist for `tools/steam/test-release.ps1`; the script refuses them anywhere else and whenever they are aimed at this repo (exit 40), and likewise a steamcmd that is a `.ps1` script, whether from `-SteamCmd`, `STEAMCMD_PATH` or `.env`.
 - Never set the `default` branch live, and never suggest a command that does.
 - Never read `.env`, never print or write App IDs, Depot IDs or the build account name. The script prints only variable names.
@@ -47,7 +53,7 @@ Full reference: `docs/steam/BUILD-WORKFLOW.md`. History: `docs/steam/BUILDS.md`.
    pwsh tools/steam/release.ps1 promoted <ver>
    ```
 
-   It refuses while a `[narrative]` marker is left or when `og secrets` finds anything in `_release/<ver>/` (keep IDs, emails and Steamworks text out of the drafts), refuses (exit 40) unless steamcmd shows the build's BuildID live on the default branch, records `default_live_utc`, turns the prerelease into the Latest full release with `github-release.md` as its body, and records a `steam-default` deployment. Run it from `main`, in step with `origin/main`: on any other branch it exits 11, and when local `main` has commits `origin/main` lacks (or is behind it) it exits 13, recording nothing in both cases, so its push only ever carries its own ledger commit. On 13, push the local commits through the normal route (or pull) and run it again. Exit 1 saying the ledger change was undone means the ledger commit or its push failed and nothing is recorded: fix the cause and run it again.
+   It refuses while a `[narrative]` marker is left or when `og secrets` finds anything in `_release/<ver>/` (keep IDs, emails and Steamworks text out of the drafts), refuses (exit 40) unless steamcmd shows the build's BuildID live on the default branch, records `default_live_utc`, turns the prerelease into the Latest full release with `github-release.md` as its body, and records a `steam-default` deployment. Run it from `main`, in step with `origin/main`: on any other branch it exits 11, and when `git fetch origin main` fails, or local `main` has commits `origin/main` lacks (or is behind it), it exits 13, recording nothing in either case, so its push only ever carries its own ledger commit. On 13, read the message: fix the network or remote for a failed fetch, otherwise push the local commits through the normal route (or pull), then run it again. Exit 1 saying the ledger change was undone means the ledger commit or its push failed and nothing is recorded: fix the cause and run it again.
 
 ## Check what is on Steam
 
