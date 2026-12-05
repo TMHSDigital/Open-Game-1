@@ -12,6 +12,36 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 
+FString CSRunFiles::TempPathFor(const FString& Path)
+{
+	return Path + TEXT(".tmp");
+}
+
+bool CSRunFiles::SaveTextAtomically(const FString& Text, const FString& Path)
+{
+	const FString Temp = TempPathFor(Path);
+	if (!FFileHelper::SaveStringToFile(Text, *Temp, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+	{
+		IFileManager::Get().Delete(*Temp, false, true, true);
+		return false;
+	}
+	if (!IFileManager::Get().Move(*Path, *Temp, /*bReplace*/ true, /*bEvenIfReadOnly*/ true))
+	{
+		IFileManager::Get().Delete(*Temp, false, true, true);
+		return false;
+	}
+	return true;
+}
+
+bool CSRunFiles::LoadText(const FString& Path, FString& OutText, bool& bOutExists)
+{
+	OutText.Reset();
+	const FString Temp = TempPathFor(Path);
+	const FString& Source = IFileManager::Get().FileExists(*Path) ? Path : Temp;
+	bOutExists = IFileManager::Get().FileExists(*Source);
+	return bOutExists && FFileHelper::LoadFileToString(OutText, *Source);
+}
+
 FCSRunRecord FCSRunRecord::Make(const FCSRunSetup& Setup, const FCSRunStats& Stats, ECSRunEnd End, const FDateTime& When)
 {
 	FCSRunRecord Record;
@@ -69,7 +99,9 @@ bool FCSRunRecord::FromJson(const FString& Line, FCSRunRecord& Out)
 		&& Root->TryGetNumberField(TEXT("taken"), Record.Taken)
 		&& Root->TryGetNumberField(TEXT("strikesThrown"), Record.StrikesThrown)
 		&& Root->TryGetNumberField(TEXT("strikesLanded"), Record.StrikesLanded);
-	if (!bOk || !FMath::IsFinite(Seconds) || Seconds < 0.0)
+	// Counts below zero come only from a hand-edited file; they would rank as runs in Best.
+	const bool bCountsOk = Record.Dealt >= 0 && Record.Knockdowns >= 0 && Record.Taken >= 0 && Record.StrikesThrown >= 0 && Record.StrikesLanded >= 0;
+	if (!bOk || !bCountsOk || !FMath::IsFinite(Seconds) || Seconds < 0.0)
 	{
 		return false;
 	}
@@ -154,13 +186,14 @@ FString FCSRunHistory::Load(const FString& Path)
 	Runs.Reset();
 	Unread.Reset();
 	bReadFailed = false;
-	if (!IFileManager::Get().FileExists(*Path))
-	{
-		return FString();
-	}
 	FString Text;
-	if (!FFileHelper::LoadFileToString(Text, *Path))
+	bool bExists = false;
+	if (!CSRunFiles::LoadText(Path, Text, bExists))
 	{
+		if (!bExists)
+		{
+			return FString();
+		}
 		bReadFailed = true;
 		return TEXT("the run history could not be read; this session's runs are kept in memory only, and the file is left as it is");
 	}
@@ -191,7 +224,7 @@ bool FCSRunHistory::Add(const FCSRunRecord& Record, const FString& Path)
 		Text += Run.ToJson();
 		Text += TEXT("\n");
 	}
-	return FFileHelper::SaveStringToFile(Text, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	return CSRunFiles::SaveTextAtomically(Text, Path);
 }
 
 TArray<FCSRunRecord> FCSRunHistory::Recent(int32 Count) const

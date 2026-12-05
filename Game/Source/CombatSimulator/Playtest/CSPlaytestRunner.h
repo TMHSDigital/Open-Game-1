@@ -159,4 +159,10 @@ private:
 	FVector CameraSide = FVector::RightVector;
 	bool bCameraPlaced = false;
 	FDelegateHandle HudHandle;
+	/** r.MotionBlurQuality before Begin turned it off; put back in EndPlay. */
+	TOptional<int32> MotionBlurBefore;
+
+public:
+	/** The review camera of the play-test under way (null before Begin). */
+	const ACameraActor* GetReviewCamera() const { return ReviewCamera; }
 };

@@ -6,6 +6,25 @@ struct FCSRunSetup;
 struct FCSRunStats;
 enum class ECSRunEnd : uint8;
 
+namespace CSRunFiles
+{
+	/** Where SaveTextAtomically writes before it moves the text into place: Path plus ".tmp". */
+	COMBATSIMULATOR_API FString TempPathFor(const FString& Path);
+
+	/**
+	 * Writes Text (UTF-8, no BOM) to a temporary file beside Path, then moves it over Path, so a crash
+	 * or a full disk mid-write never leaves Path cut short (issue #104). False, and Path untouched, when
+	 * the text could not be written.
+	 */
+	COMBATSIMULATOR_API bool SaveTextAtomically(const FString& Text, const FString& Path);
+
+	/**
+	 * Reads Path, or the temporary file a save left behind when it stopped between writing and moving
+	 * (Path then missing). False when neither could be read; bOutExists false when neither exists.
+	 */
+	COMBATSIMULATOR_API bool LoadText(const FString& Path, FString& OutText, bool& bOutExists);
+}
+
 /** One finished run, as the history keeps it. */
 struct COMBATSIMULATOR_API FCSRunRecord
 {

@@ -1895,6 +1895,14 @@ void UCSPlaytestRunner::Begin(const TArray<FString>& Scenarios, const FString& I
 		Finish();
 		return;
 	}
+	// A second Begin replaces the first: its HUD binding and camera go first, or both would stay (issue #106).
+	AHUD::OnHUDPostRender.Remove(HudHandle);
+	HudHandle.Reset();
+	if (ReviewCamera)
+	{
+		ReviewCamera->Destroy();
+		ReviewCamera = nullptr;
+	}
 	if (UWorld* World = GetWorld())
 	{
 		FActorSpawnParameters Params;
@@ -1908,8 +1916,13 @@ void UCSPlaytestRunner::Begin(const TArray<FString>& Scenarios, const FString& I
 	}
 	HudHandle = AHUD::OnHUDPostRender.AddUObject(this, &UCSPlaytestRunner::DrawLabel);
 	// Motion blur smears limbs in a recording and hides what is being reviewed.
+	// Put back in EndPlay, so a play-test in the editor does not leave it off for the session.
 	if (IConsoleVariable* MotionBlur = IConsoleManager::Get().FindConsoleVariable(TEXT("r.MotionBlurQuality")))
 	{
+		if (!MotionBlurBefore.IsSet())
+		{
+			MotionBlurBefore = MotionBlur->GetInt();
+		}
 		MotionBlur->Set(0, ECVF_SetByCode);
 	}
 	Log(TEXT("start"), FString::Join(Scenarios, TEXT(",")), {});
@@ -1924,6 +1937,14 @@ void UCSPlaytestRunner::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	{
 		ReviewCamera->Destroy();
 		ReviewCamera = nullptr;
+	}
+	if (MotionBlurBefore.IsSet())
+	{
+		if (IConsoleVariable* MotionBlur = IConsoleManager::Get().FindConsoleVariable(TEXT("r.MotionBlurQuality")))
+		{
+			MotionBlur->Set(MotionBlurBefore.GetValue(), ECVF_SetByCode);
+		}
+		MotionBlurBefore.Reset();
 	}
 	Super::EndPlay(EndPlayReason);
 }
