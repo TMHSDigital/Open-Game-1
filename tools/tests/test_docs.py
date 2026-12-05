@@ -43,6 +43,15 @@ def test_a_broken_link_fails_but_the_session_in_progress_does_not(tmp_path):
     assert any("docs/NOPE.md" in p for p in problems)
 
 
+def test_open_decisions_links_are_checked(tmp_path):
+    # Issue 123: docs/OPEN-DECISIONS.md is a top-level doc too.
+    r = make_repo(tmp_path)
+    (r / "docs" / "OPEN-DECISIONS.md").write_text(
+        "[ok](decisions/0001-first.md) [gone](decisions/0099-gone.md)\n", "utf-8")
+    problems = docs.check(r)
+    assert len(problems) == 1 and "0099-gone.md" in problems[0]
+
+
 def test_external_links_anchors_and_code_blocks_are_not_checked(tmp_path):
     r = make_repo(tmp_path)
     readme = r / "README.md"
