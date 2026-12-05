@@ -20,6 +20,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Run/CSRunStore.h"
 #include "UI/SCSPauseScreen.h"
+#include "UI/SCSWeaponMenu.h"
 #include "Widgets/SWeakWidget.h"
 
 void ACSPlayerController::BeginPlay()
@@ -55,6 +56,11 @@ void ACSPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		SetPauseScreenOpen(false);
 	}
 	ShowPauseScreen(false);
+	if (bWeaponMenuOpen)
+	{
+		SetWeaponMenuOpen(false);
+	}
+	ShowWeaponMenu(false);
 	Super::EndPlay(EndPlayReason);
 }
 
@@ -100,17 +106,86 @@ void ACSPlayerController::SetupInputComponent()
 		UE_LOG(LogCombatSimulator, Error, TEXT("%s: the input component is not a UEnhancedInputComponent (set DefaultInputComponentClass); the pause key will do nothing."), *GetName());
 		return;
 	}
-	UInputAction* Action = PauseAction.LoadSynchronous();
-	if (!Action)
+	if (UInputAction* Action = PauseAction.LoadSynchronous())
+	{
+		Input->BindAction(Action, ETriggerEvent::Started, this, &ACSPlayerController::TogglePauseScreen);
+	}
+	else
 	{
 		UE_LOG(LogCombatSimulator, Warning, TEXT("%s: PauseAction is not set (config section [/Script/CombatSimulator.CSPlayerController]); the pause key does nothing."), *GetName());
+	}
+	if (UInputAction* Action = WeaponMenuAction.LoadSynchronous())
+	{
+		Input->BindAction(Action, ETriggerEvent::Started, this, &ACSPlayerController::ToggleWeaponMenu);
+	}
+	else
+	{
+		UE_LOG(LogCombatSimulator, Warning, TEXT("%s: WeaponMenuAction is not set (config section [/Script/CombatSimulator.CSPlayerController]); the weapon menu key does nothing."), *GetName());
+	}
+}
+
+void ACSPlayerController::ToggleWeaponMenu()
+{
+	SetWeaponMenuOpen(!bWeaponMenuOpen);
+}
+
+void ACSPlayerController::SetWeaponMenuOpen(bool bOpen)
+{
+	if (bOpen == bWeaponMenuOpen || (bOpen && (bPauseScreenOpen || IsPaused())))
+	{
 		return;
 	}
-	Input->BindAction(Action, ETriggerEvent::Started, this, &ACSPlayerController::TogglePauseScreen);
+	bWeaponMenuOpen = bOpen;
+	ShowWeaponMenu(bOpen);
+	SetShowMouseCursor(bOpen);
+	if (bOpen)
+	{
+		// Not paused: the game keeps running and takes every key the menu does not (moving, the menu key).
+		FInputModeGameAndUI Mode;
+		Mode.SetHideCursorDuringCapture(false);
+		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		if (WeaponMenu.IsValid())
+		{
+			Mode.SetWidgetToFocus(WeaponMenu);
+		}
+		SetInputMode(Mode);
+	}
+	else
+	{
+		SetInputMode(FInputModeGameOnly());
+	}
+}
+
+void ACSPlayerController::ShowWeaponMenu(bool bShow)
+{
+	UGameViewportClient* Viewport = GetWorld() ? GetWorld()->GetGameViewport() : nullptr;
+	if (WeaponMenuHost.IsValid())
+	{
+		if (Viewport)
+		{
+			Viewport->RemoveViewportWidgetContent(WeaponMenuHost.ToSharedRef());
+		}
+		WeaponMenuHost.Reset();
+		WeaponMenu.Reset();
+	}
+	if (!bShow || !Viewport || !FSlateApplication::IsInitialized() || !IsLocalController())
+	{
+		return;
+	}
+	WeaponMenu = SNew(SCSWeaponMenu).Owner(this);
+	WeaponMenuHost = SNew(SWeakWidget).PossiblyNullContent(WeaponMenu);
+	// Below the pause screen (100), above the HUD.
+	Viewport->AddViewportWidgetContent(WeaponMenuHost.ToSharedRef(), 50);
 }
 
 void ACSPlayerController::TogglePauseScreen()
 {
+	// The pause key closes the weapon menu first, as Escape closes any open panel.
+	if (bWeaponMenuOpen && !bPauseScreenOpen)
+	{
+		SetWeaponMenuOpen(false);
+		return;
+	}
 	RequestedTab.Reset();
 	SetPauseScreenOpen(!bPauseScreenOpen);
 }
@@ -137,6 +212,10 @@ void ACSPlayerController::SetPauseScreenOpen(bool bOpen)
 	// The engine's pause: time stops for the world, the screen and this controller's input keep running.
 	// A pause the game mode refuses (CanBePaused) opens nothing: a pause screen over a running fight
 	// would be worse than no screen.
+	if (bOpen && bWeaponMenuOpen)
+	{
+		SetWeaponMenuOpen(false);
+	}
 	if (!SetPause(bOpen) && bOpen)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("The pause screen did not open: the game refused to pause."));

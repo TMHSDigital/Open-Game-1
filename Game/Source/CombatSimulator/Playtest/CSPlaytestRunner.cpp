@@ -10,6 +10,7 @@
 #include "../Run/CSRunDirector.h"
 #include "../Run/CSRunSetup.h"
 #include "../Run/CSRunStore.h"
+#include "../UI/CSWeaponMenuModel.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "CSCameraRig.h"
@@ -1507,6 +1508,64 @@ namespace CSPlaytestScenarios
 		return Steps;
 	}
 
+	// ------------------------------------------------------------ weaponmenu: the weapon spawn menu (decision 0030)
+
+	TArray<FCSPlaytestStep> BuildWeaponMenu()
+	{
+		TArray<FCSPlaytestStep> Steps;
+		Steps.Add(SetUpRun(1, 250.f));
+		auto Pick = [](const TCHAR* Label, ECSWeaponMenuTarget Target, ECSWeaponMenuAction Action, FName Id, const TCHAR* CheckName)
+		{
+			FCSPlaytestStep Step;
+			Step.Label = Label;
+			Step.Seconds = 2.5f;
+			Step.Camera = ECSReviewCamera::Player;
+			Step.OnStart = [Target, Action, Id, CheckName](const FCtx& C)
+			{
+				ACSPlayerController* PC = Cast<ACSPlayerController>(C.Controller);
+				if (PC && !PC->IsWeaponMenuOpen())
+				{
+					PC->SetWeaponMenuOpen(true);
+				}
+				ACSCharacter* Self = C.Player();
+				for (const FCSWeaponMenuRow& Row : FCSWeaponMenuModel::Rows())
+				{
+					const FCSWeaponData* Data = FCSWeaponData::FromChoice(Row.Choice);
+					if (Row.Target == Target && Row.Action == Action && (Id.IsNone() || (Data && Data->Id == Id)))
+					{
+						C.Check(CheckName, FCSWeaponMenuModel::Apply(Row, Self, FCSWeaponMenuModel::FindOpponent(Self)));
+						break;
+					}
+				}
+				C.Check(TEXT("the menu is open and the game runs"), PC && PC->IsWeaponMenuOpen() && C.World && !C.World->IsPaused());
+			};
+			return Step;
+		};
+		Steps.Add(Pick(TEXT("weapon menu: a crowbar into the hand"), ECSWeaponMenuTarget::Player, ECSWeaponMenuAction::Give, TEXT("crowbar"), TEXT("the crowbar is in hand")));
+		Steps.Add(Pick(TEXT("weapon menu: the opponent gets a nail bat"), ECSWeaponMenuTarget::Opponent, ECSWeaponMenuAction::Give, TEXT("nail_bat"), TEXT("the opponent holds the bat")));
+		Steps.Add(Pick(TEXT("weapon menu: a hammer swaps for the crowbar"), ECSWeaponMenuTarget::Player, ECSWeaponMenuAction::Give, TEXT("hammer"), TEXT("the hammer is in hand")));
+		{
+			FCSPlaytestStep Step;
+			Step.Label = TEXT("weapon menu closed: armed, from the side");
+			Step.Seconds = 2.5f;
+			Step.Camera = ECSReviewCamera::Side;
+			Step.OnStart = [](const FCtx& C)
+			{
+				if (ACSPlayerController* PC = Cast<ACSPlayerController>(C.Controller))
+				{
+					PC->SetWeaponMenuOpen(false);
+				}
+			};
+			Step.OnEnd = [](const FCtx& C)
+			{
+				const ACSPlayerController* PC = Cast<ACSPlayerController>(C.Controller);
+				C.Check(TEXT("the menu is closed"), PC && !PC->IsWeaponMenuOpen());
+			};
+			Steps.Add(Step);
+		}
+		return Steps;
+	}
+
 	// ------------------------------------------------------------ motion (any map): which layer makes the look
 
 	/** How a motion step shows the body: as shipped, arms held at full motor strength, or the animation alone. */
@@ -1731,7 +1790,7 @@ UCSPlaytestRunner::UCSPlaytestRunner()
 
 TArray<FString> UCSPlaytestRunner::ScenarioNames()
 {
-	return {TEXT("locomotion"), TEXT("stance"), TEXT("punch"), TEXT("knockdown"), TEXT("fight"), TEXT("moves"), TEXT("stamina"), TEXT("body"), TEXT("screens"), TEXT("motion"), TEXT("strikes"), TEXT("weapon")};
+	return {TEXT("locomotion"), TEXT("stance"), TEXT("punch"), TEXT("knockdown"), TEXT("fight"), TEXT("moves"), TEXT("stamina"), TEXT("body"), TEXT("screens"), TEXT("motion"), TEXT("strikes"), TEXT("weapon"), TEXT("weaponmenu")};
 }
 
 TArray<FCSPlaytestStep> UCSPlaytestRunner::BuildScenario(const FString& Name)
@@ -1745,6 +1804,7 @@ TArray<FCSPlaytestStep> UCSPlaytestRunner::BuildScenario(const FString& Name)
 	if (Name == TEXT("moves")) { return BuildMoves(); }
 	if (Name == TEXT("stamina")) { return BuildStamina(); }
 	if (Name == TEXT("weapon")) { return BuildWeapon(); }
+	if (Name == TEXT("weaponmenu")) { return BuildWeaponMenu(); }
 	if (Name == TEXT("body")) { return BuildBody(); }
 	if (Name == TEXT("screens")) { return BuildScreens(); }
 	if (Name == TEXT("motion")) { return BuildMotion(); }

@@ -7,6 +7,7 @@
 
 class AHUD;
 class SCSPauseScreen;
+class SCSWeaponMenu;
 class UCanvas;
 class UInputAction;
 
@@ -35,6 +36,25 @@ public:
 	/** Opens and closes the pause screen. Set in DefaultGame.ini ([/Script/CombatSimulator.CSPlayerController]). */
 	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "CS|Input")
 	TSoftObjectPtr<UInputAction> PauseAction;
+
+	/** Opens and closes the weapon spawn menu (decision 0030). Set in DefaultGame.ini, like PauseAction. */
+	UPROPERTY(Config, EditAnywhere, BlueprintReadOnly, Category = "CS|Input")
+	TSoftObjectPtr<UInputAction> WeaponMenuAction;
+
+	/**
+	 * Shows or hides the weapon spawn menu. The game is not paused: the cursor is shown and the menu
+	 * takes the digit keys, while moving and the other keys still reach the character. Not while the
+	 * pause screen is open.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "CS|Weapon")
+	void SetWeaponMenuOpen(bool bOpen);
+
+	UFUNCTION(BlueprintPure, Category = "CS|Weapon")
+	bool IsWeaponMenuOpen() const { return bWeaponMenuOpen; }
+
+	/** What the weapon menu key does: opens the menu, or closes it. */
+	UFUNCTION(BlueprintCallable, Category = "CS|Weapon")
+	void ToggleWeaponMenu();
 
 	/** Pushes the look settings onto the possessed ACSCharacter. Called on possession and when a setting changes. */
 	UFUNCTION(BlueprintCallable, Category = "CS|Settings")
@@ -92,6 +112,9 @@ protected:
 	/** Adds the pause screen to the game viewport or removes it. Does nothing without a viewport (headless runs). */
 	virtual void ShowPauseScreen(bool bShow);
 
+	/** Adds the weapon menu to the game viewport or removes it. Does nothing without a viewport (headless runs). */
+	virtual void ShowWeaponMenu(bool bShow);
+
 private:
 	bool bPauseScreenOpen = false;
 	TOptional<ECSPauseTab> RequestedTab;
@@ -104,4 +127,7 @@ private:
 	TSharedPtr<SCSPauseScreen> PauseScreen;
 	/** The viewport content that holds PauseScreen, kept so it can be removed. */
 	TSharedPtr<SWidget> PauseScreenHost;
+	bool bWeaponMenuOpen = false;
+	TSharedPtr<SCSWeaponMenu> WeaponMenu;
+	TSharedPtr<SWidget> WeaponMenuHost;
 };

@@ -4,7 +4,7 @@ Makes or refreshes:
   IA_Move, IA_Look, IA_LookStick  Axis2D actions (look is split by device so the mouse and the stick
                                   each have their own sensitivity setting)
   IA_Jump, IA_Sprint, IA_Crouch, IA_Walk, IA_ToggleCamera, IA_Attack, IA_Block, IA_Dodge, IA_Kick,
-  IA_Weapon, IA_DropWeapon, IA_Pause,
+  IA_Weapon, IA_DropWeapon, IA_Pause, IA_WeaponMenu,
   IA_DebugOverlay, IA_DebugRagdoll, IA_DebugPush, IA_DebugReload, IA_DebugMapSwitch,
   IA_DebugThrow, IA_DebugReset
                                   Boolean actions (no triggers: pressed is Started, released is
@@ -16,8 +16,8 @@ The actions in REBINDABLE and the move keys in MAPPING_NAMES get player mappable
 the player can change their keys on the pause screen's Keys tab.
 
 ACSCharacter reads these through the [/Script/CSCharacter.CSCharacter] section of
-Game/Config/DefaultGame.ini; IA_Pause belongs to the game's player controller
-([/Script/CombatSimulator.CSPlayerController]) and is the only action that triggers while paused. The assets are owned by this script: a rerun rebuilds every mapping,
+Game/Config/DefaultGame.ini; IA_Pause and IA_WeaponMenu belong to the game's player controller
+([/Script/CombatSimulator.CSPlayerController]), and IA_Pause is the only action that triggers while paused. The assets are owned by this script: a rerun rebuilds every mapping,
 so change keys here, not in the editor.
 
 Value conventions (ACSCharacter): Move is X right, Y forward. Look is degrees this frame, X yaw
@@ -67,6 +67,7 @@ REBINDABLE = {
     "IA_Kick": "Kick",
     "IA_Weapon": "Weapon",
     "IA_DropWeapon": "DropWeapon",
+    "IA_WeaponMenu": "WeaponMenu",
 }
 
 # Move has four keyboard keys with different modifiers, so each gets its own mapping name (set on
@@ -108,6 +109,7 @@ ACTIONS = {
     "IA_Weapon": BOOLEAN,
     "IA_DropWeapon": BOOLEAN,
     "IA_Pause": BOOLEAN,
+    "IA_WeaponMenu": BOOLEAN,
     "IA_DebugOverlay": BOOLEAN,
     "IA_DebugRagdoll": BOOLEAN,
     "IA_DebugPush": BOOLEAN,
@@ -153,6 +155,8 @@ KEYS = [
     ("IA_Weapon", "E", []),
     ("IA_Weapon", "Gamepad_FaceButton_Top", []),
     ("IA_DropWeapon", "G", []),
+    # The weapon spawn menu (decision 0030). Keyboard only: the gamepad has no free button.
+    ("IA_WeaponMenu", "B", []),
     # Pause screen. Tab as well: Escape ends Play in the editor.
     ("IA_Pause", "Escape", []),
     ("IA_Pause", "Tab", []),
