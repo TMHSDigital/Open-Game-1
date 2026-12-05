@@ -46,7 +46,7 @@ It is an early prototype, made by one developer, and every design decision, work
 | **Phase** | Early prototype. Movement, a physics body that staggers and falls, simulation runs, five strikes (jab, straight, two hooks, a kick), a block and a dodge, stamina, an opponent that fights back, and six blunt weapons to swing. Realistic bodies (decision 0021), a motion-captured jab, cross and weapon swings, stand-in walking and running clips. |
 | **Engine** | Unreal Engine 5.8, C++ project in [`Game/`](Game/): a start plane, a movement gym and a capture stage |
 | **Latest block** | [Decision 0029](docs/decisions/0029-weapons-are-given-by-the-run-drawn-and-put-away-or-picked-up.md): weapons are given by the run, drawn and put away, or picked up, and never knocked loose |
-| **Steam** | Build 0.1.27 is live on the private development branch; build 0.1.23 is live on the default branch (promoted 2026-11-29 UTC); the game is not publicly available yet ([setup checklist](docs/steam/SETUP-CHECKLIST.md), [build history](https://tmhsdigital.github.io/Open-Game-1/builds.html)) |
+| **Steam** | Build 0.1.28 is live on the private development branch; build 0.1.23 is live on the default branch (promoted 2026-11-29 UTC); the game is not publicly available yet ([setup checklist](docs/steam/SETUP-CHECKLIST.md), [build history](https://tmhsdigital.github.io/Open-Game-1/builds.html)) |
 | **Latest devlog** | [Weapons in the game: six blunt weapons to hold, swing, put away, pick up and drop](docs/devlog/2026-12-05-02-put-the-first-blunt-one-handed-weapon-in.md) |
 
 ## In the build

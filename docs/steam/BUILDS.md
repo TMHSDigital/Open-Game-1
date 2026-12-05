@@ -36,4 +36,5 @@ Do not edit rows by hand unless Steam and the ledger disagree and you are fixing
 | 0.1.24 | 27012573 | 875b5d912dd5b604a62a8c6fd2ccc542e70812a2 | 2026-11-29T15:57:12Z | 2026-11-29T15:57:12Z | 2026-11-29T22:00:54Z |  |  | Hit sounds are now in the Steam build, so hits are heard (#96) |
 | 0.1.25 | 27017565 | d5369256cb3099abe5232a0648a1b87765d1ec02 | 2026-11-29T22:00:54Z | 2026-11-29T22:00:54Z | 2026-12-03T03:57:51Z |  |  | Strike pressed during a strike is kept for the next (#91); hold or toggle for block and sprint (#92); hit pause setting (#95); run history keeps unread lines (#93) |
 | 0.1.26 | 27106067 | 09df228b33de093426edd84a9f74dcfdda92bf95 | 2026-12-03T03:57:51Z | 2026-12-03T03:57:51Z | 2026-12-05T18:15:06Z |  |  |  |
-| 0.1.27 | 27170849 | cdcb9ce511e34bd000a6e4b5d38f967c59532315 | 2026-12-05T18:15:06Z | 2026-12-05T18:15:06Z |  |  |  |  |
+| 0.1.27 | 27170849 | cdcb9ce511e34bd000a6e4b5d38f967c59532315 | 2026-12-05T18:15:06Z | 2026-12-05T18:15:06Z | 2026-12-05T19:54:47Z |  |  |  |
+| 0.1.28 | 27172072 | a60f9a0fd55ffdf4b3c1c66749383c26840ad634 | 2026-12-05T19:54:47Z | 2026-12-05T19:54:47Z |  |  |  | Repo audit: stance foot slide fixed, stagger physics, weapon spawn, run history saved safely, hit-stop and many tooling fixes |
