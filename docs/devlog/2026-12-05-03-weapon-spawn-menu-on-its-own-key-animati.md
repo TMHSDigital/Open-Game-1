@@ -13,7 +13,9 @@ clip: null
 
 ## Narrative
 
-<!-- narrative -->
+The owner asked for a way to spawn weapons on demand and said the animation did not look real: the torso did not move in strikes, speeds were off and the walk was wrong. A play-test confirmed it. The strike builder posed its own guard and moved it by a few captured curves, with the hip turn capped at 12 degrees for the jab, so a straight read as an arm reaching out from a square body; the walk, jog and sprint were still the stand-in clips decision 0023 had meant to replace. The owner chose a full-body motion capture retarget (decision 0031) and a weapon menu on its own key that puts the weapon straight in the hand (decision 0030).
+
+The weapon menu opens on B without pausing: the player's six weapons and Drop in one column, the opponent's and Take away in the other, by click or digit. Building it showed that any weapon let go from a hand was thrown four to five metres, because it went loose inside the hand, arm and legs; it now passes through bodies until it is clear of the fighter (#140). The jab, cross and rear hook are now full-body retargets of a CMU boxer: every body bone follows the capture, the boxer's drift while circling is taken out, cuts start and end in the guard, and only the punching wrist is steered onto the target. In play the cross drives off the rear leg and turns the hips about 50 degrees. The lead hook's only cut is a straight-armed swing, so it stays keyframed, as does the kick. Next: the owner looks at the new strikes, then the walk, jog, sprint and stance movement get the same treatment.
 
 ## Changes
 
