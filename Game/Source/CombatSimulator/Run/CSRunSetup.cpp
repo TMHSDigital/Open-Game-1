@@ -1,5 +1,7 @@
 #include "CSRunSetup.h"
 
+#include "CSWeapon.h"
+
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -15,6 +17,9 @@ namespace
 	const FName OpponentWindupKey(TEXT("OpponentWindup"));
 	const FName StaminaKey(TEXT("Stamina"));
 	const FName StaminaRecoveryKey(TEXT("StaminaRecovery"));
+	const FName PlayerWeaponKey(TEXT("PlayerWeapon"));
+	const FName OpponentWeaponKey(TEXT("OpponentWeapon"));
+	const FName FloorWeaponsKey(TEXT("FloorWeapons"));
 	const FName LaunchersKey(TEXT("Launchers"));
 	const FName TimeLimitKey(TEXT("TimeLimit"));
 	const FName KnockdownGoalKey(TEXT("KnockdownGoal"));
@@ -46,6 +51,17 @@ namespace
 		return FMath::Clamp(Stepped, Row.Min, Row.Max);
 	}
 
+	/** "None", then every weapon's name. */
+	TArray<FString> WeaponChoices()
+	{
+		TArray<FString> Out = {TEXT("None")};
+		for (const FCSWeaponData& W : FCSWeaponData::All())
+		{
+			Out.Add(W.DisplayName.ToString());
+		}
+		return Out;
+	}
+
 	/** The yaw that faces From toward To on the ground; Fallback when they are at the same spot. */
 	FRotator FaceToward(const FVector& From, const FVector& To, const FRotator& Fallback)
 	{
@@ -65,6 +81,10 @@ const TArray<FCSRunRow>& FCSRunSetup::Rows()
 			TEXT("Stand still: they take hits. Fight back: they close in and punch on a pattern; block (right mouse) or dodge (Q).")),
 		Row(OpponentWindupKey, TEXT("Their wind-up"), TEXT("s"), 0.2f, 1.5f, 0.05f, 0.7f,
 			TEXT("How long a fighting dummy draws its fist back before it punches: its tell. Shorter is harder.")),
+		ChoiceRow(PlayerWeaponKey, TEXT("Your weapon"), WeaponChoices(), 0, TEXT("What you start the run holding. E puts it away and draws it; hold E (or G) to drop it.")),
+		ChoiceRow(OpponentWeaponKey, TEXT("Their weapon"), WeaponChoices(), 0, TEXT("What fighting dummies swing. Dummies that stand still hold nothing.")),
+		Row(FloorWeaponsKey, TEXT("Weapons on the floor"), TEXT(""), 0.f, float(MaxFloorWeapons), 1.f, 0.f,
+			TEXT("Loose weapons beside your start; walk up and press E to pick one up.")),
 		ChoiceRow(StaminaKey, TEXT("Stamina"), {TEXT("Off"), TEXT("On")}, 1,
 			TEXT("On: strikes, dodges and blocked hits cost stamina for everyone; out of it, strikes are weak and the guard drops.")),
 		Row(StaminaRecoveryKey, TEXT("Stamina recovery"), TEXT("x"), 0.25f, 3.f, 0.25f, 1.f,
@@ -91,6 +111,9 @@ float FCSRunSetup::GetValue(FName Key) const
 	if (Key == OpponentWindupKey) { return OpponentWindup; }
 	if (Key == StaminaKey) { return bStamina ? 1.f : 0.f; }
 	if (Key == StaminaRecoveryKey) { return StaminaRecovery; }
+	if (Key == PlayerWeaponKey) { return float(PlayerWeapon); }
+	if (Key == OpponentWeaponKey) { return float(OpponentWeapon); }
+	if (Key == FloorWeaponsKey) { return float(FloorWeapons); }
 	if (Key == LaunchersKey) { return float(Launchers); }
 	if (Key == TimeLimitKey) { return TimeLimit; }
 	if (Key == KnockdownGoalKey) { return float(KnockdownGoal); }
@@ -113,6 +136,9 @@ bool FCSRunSetup::SetValue(FName Key, float Value)
 	else if (Key == OpponentWindupKey) { OpponentWindup = V; }
 	else if (Key == StaminaKey) { bStamina = V > 0.5f; }
 	else if (Key == StaminaRecoveryKey) { StaminaRecovery = V; }
+	else if (Key == PlayerWeaponKey) { PlayerWeapon = FMath::RoundToInt(V); }
+	else if (Key == OpponentWeaponKey) { OpponentWeapon = FMath::RoundToInt(V); }
+	else if (Key == FloorWeaponsKey) { FloorWeapons = FMath::RoundToInt(V); }
 	else if (Key == LaunchersKey) { Launchers = FMath::RoundToInt(V); }
 	else if (Key == TimeLimitKey) { TimeLimit = V; }
 	else if (Key == KnockdownGoalKey) { KnockdownGoal = FMath::RoundToInt(V); }
@@ -166,6 +192,18 @@ FString FCSRunSetup::Describe() const
 		{
 			Parts.Add(TEXT("fighting back (wind-up ") + DescribeValue(OpponentWindupKey) + TEXT(")"));
 		}
+	}
+	if (PlayerWeapon > 0)
+	{
+		Parts.Add(TEXT("you with the ") + DescribeValue(PlayerWeaponKey).ToLower());
+	}
+	if (Dummies > 0 && Opponents == ECSRunOpponents::FightBack && OpponentWeapon > 0)
+	{
+		Parts.Add(TEXT("theirs the ") + DescribeValue(OpponentWeaponKey).ToLower());
+	}
+	if (FloorWeapons > 0)
+	{
+		Parts.Add(FString::Printf(TEXT("%d %s on the floor"), FloorWeapons, FloorWeapons == 1 ? TEXT("weapon") : TEXT("weapons")));
 	}
 	if (Launchers > 0)
 	{

@@ -1,4 +1,6 @@
 #include "CSRunDirector.h"
+#include "CSWeapon.h"
+#include "CSWeaponComponent.h"
 
 #include "../CSGameMode.h"
 #include "../CSPlayerController.h"
@@ -142,6 +144,15 @@ void UCSRunDirector::BeginRunHere(const FCSRunSetup& InSetup)
 			Launcher->Tags.Add(TEXT("RunLauncher"));
 			Launchers.Add(Launcher);
 		}
+	}
+	// Loose weapons in a row beside the start, cycling through the six (the reset above took any
+	// earlier run's weapons away).
+	for (int32 i = 0; i < Setup.FloorWeapons; ++i)
+	{
+		const TArray<FCSWeaponData>& All = FCSWeaponData::All();
+		const FVector At = Start.GetLocation() + Start.GetRotation().GetRightVector() * FloorWeaponsSide
+			+ Start.GetRotation().GetForwardVector() * (FloorWeaponsSpacing * (i - (Setup.FloorWeapons - 1) * 0.5f)) + FVector(0.f, 0.f, 20.f);
+		ACSWeapon::Spawn(World, All[i % All.Num()], FTransform(Start.GetRotation(), At));
 	}
 	ResultsAt = 0.0;
 	// The player starts the run fresh, on the run's stamina; the run's dummies read it as they spawn.
@@ -401,6 +412,27 @@ void UCSRunDirector::ApplyStamina(ACSCharacter* Character, bool bRun) const
 void UCSRunDirector::HandlePlayerSpawned(ACSCharacter* Character)
 {
 	ApplyStamina(Character, bHasSetup && State != ECSRunState::Idle);
+	if (IsInRun())
+	{
+		GiveWeapon(Character, Setup.PlayerWeapon);
+	}
+}
+
+ACSWeapon* UCSRunDirector::GiveWeapon(ACSCharacter* Character, int32 Choice)
+{
+	const FCSWeaponData* Data = FCSWeaponData::FromChoice(Choice);
+	UCSWeaponComponent* Weapons = Character ? Character->GetWeapons() : nullptr;
+	if (!Data || !Weapons)
+	{
+		return nullptr;
+	}
+	ACSWeapon* Weapon = ACSWeapon::Spawn(Character->GetWorld(), *Data, Character->GetActorTransform());
+	if (Weapon && !Weapons->Give(Weapon, true))
+	{
+		Weapon->Destroy();
+		return nullptr;
+	}
+	return Weapon;
 }
 
 void UCSRunDirector::HandleDodged(ACSCharacter* Who)

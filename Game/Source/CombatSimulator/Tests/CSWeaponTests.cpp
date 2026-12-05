@@ -550,4 +550,125 @@ bool FCSWeaponsKeyTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSWeaponsRunSetupTest, "CombatSimulator.CS.Weapons.RunSetupRows", CSWeaponTests::TestFlags)
+bool FCSWeaponsRunSetupTest::RunTest(const FString& Parameters)
+{
+	FCSRunSetup Setup;
+	TestEqual(TEXT("Run setups are version 2"), FCSRunSetup::Version, 2);
+	for (const TCHAR* Key : {TEXT("PlayerWeapon"), TEXT("OpponentWeapon"), TEXT("FloorWeapons")})
+	{
+		const FCSRunRow* Row = FCSRunSetup::FindRow(Key);
+		if (TestNotNull(FString::Printf(TEXT("%s is a row"), Key), Row))
+		{
+			TestEqual(FString::Printf(TEXT("%s defaults to none"), Key), Setup.GetValue(Key), 0.f);
+		}
+	}
+	const FCSRunRow* Player = FCSRunSetup::FindRow(TEXT("PlayerWeapon"));
+	if (Player)
+	{
+		TestEqual(TEXT("None and the six weapons"), Player->Choices.Num(), 7);
+		TestEqual(TEXT("First choice is none"), Player->Choices[0], FString(TEXT("None")));
+		TestEqual(TEXT("Then the pipe"), Player->Choices[1], FString(TEXT("Rusty pipe")));
+	}
+	TestTrue(TEXT("Your weapon: the hammer"), Setup.SetValue(TEXT("PlayerWeapon"), 3.f));
+	TestEqual(TEXT("Read back"), Setup.PlayerWeapon, 3);
+	TestEqual(TEXT("Described by name"), Setup.DescribeValue(TEXT("PlayerWeapon")), FString(TEXT("Hammer")));
+	TestTrue(TEXT("The setup names it"), Setup.Describe().Contains(TEXT("Hammer")));
+	Setup.SetValue(TEXT("FloorWeapons"), 9.f);
+	TestEqual(TEXT("At most six on the floor"), Setup.FloorWeapons, 6);
+
+	// Round trip, and a version 1 setup (before weapons) reads as no weapons, with no notes.
+	FCSRunSetup Back;
+	TArray<FString> Notes;
+	TestTrue(TEXT("Version 2 reads back"), FCSRunSetup::FromJson(Setup.ToJson(), Back, Notes));
+	TestTrue(TEXT("Same setup"), Back == Setup);
+	const FString V1 = TEXT("{\"version\":1,\"map\":\"L_Plane\",\"values\":{\"Dummies\":2,\"Distance\":400,\"TimeLimit\":30}}");
+	Notes.Reset();
+	FCSRunSetup Old;
+	TestTrue(TEXT("A version 1 setup is read"), FCSRunSetup::FromJson(V1, Old, Notes));
+	TestEqual(TEXT("With no notes"), Notes.Num(), 0);
+	TestEqual(TEXT("Its dummies kept"), Old.Dummies, 2);
+	TestEqual(TEXT("No weapon for the player"), Old.PlayerWeapon, 0);
+	TestEqual(TEXT("None for the opponents"), Old.OpponentWeapon, 0);
+	TestEqual(TEXT("None on the floor"), Old.FloorWeapons, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSWeaponsRunHandsOutTest, "CombatSimulator.CS.Weapons.RunHandsOut", CSWeaponTests::TestFlags)
+bool FCSWeaponsRunHandsOutTest::RunTest(const FString& Parameters)
+{
+	using namespace CSWeaponTests;
+	UCSRunStore::bUseFile = false;
+	StartPlay(this, PlaneMap, 1.5f);
+	TSharedRef<FStage> S = MakeShared<FStage>();
+	S->StageStart = FPlatformTime::Seconds();
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, S]()
+	{
+		UWorld* World = PlayWorld();
+		ACSGameMode* Mode = World ? Cast<ACSGameMode>(World->GetAuthGameMode()) : nullptr;
+		UCSRunDirector* Director = Mode ? Mode->GetRunDirector() : nullptr;
+		if (!Director || S->Waited() > 30.0)
+		{
+			AddError(FString::Printf(TEXT("Stage %d did not finish"), S->Stage));
+			return true;
+		}
+		FCSPlaytestContext C;
+		C.World = World;
+		C.Mode = Mode;
+		C.Controller = World->GetFirstPlayerController();
+		ACSCharacter* Player = C.Player();
+		if (S->Stage == 0)
+		{
+			if (!Player)
+			{
+				return false;
+			}
+			FCSRunSetup Setup;
+			Setup.SetValue(TEXT("Dummies"), 2.f);
+			Setup.SetValue(TEXT("Opponents"), 1.f);
+			Setup.SetValue(TEXT("PlayerWeapon"), 1.f);
+			Setup.SetValue(TEXT("OpponentWeapon"), 2.f);
+			Setup.SetValue(TEXT("FloorWeapons"), 3.f);
+			Setup.SetValue(TEXT("TimeLimit"), 0.f);
+			FString Reason;
+			TestTrue(TEXT("The run starts"), Director->StartRun(Setup, Reason));
+			S->Next();
+			return false;
+		}
+		if (S->Stage == 1)
+		{
+			if (Mode->IsResetPending() || !Player || !C.Dummy() || S->Waited() < 1.0)
+			{
+				return false;
+			}
+			ACSWeapon* Mine = Player->GetWeapons()->GetHeldWeapon();
+			TestTrue(TEXT("The player holds the pipe"), Mine && Mine->WeaponId == FName(TEXT("rusty_pipe")));
+			int32 Armed = 0, Loose = 0;
+			for (TActorIterator<ACSTargetDummy> It(World); It; ++It)
+			{
+				const ACSWeapon* W = It->GetWeapons()->GetHeldWeapon();
+				Armed += W && W->WeaponId == FName(TEXT("nail_bat")) ? 1 : 0;
+			}
+			for (TActorIterator<ACSWeapon> It(World); It; ++It)
+			{
+				Loose += It->GetState() == ECSWeaponState::Loose ? 1 : 0;
+			}
+			TestEqual(TEXT("Both fighting dummies hold the nail bat"), Armed, 2);
+			TestEqual(TEXT("Three weapons lie on the floor"), Loose, 3);
+			Director->LeaveRun();
+			S->Next();
+			return false;
+		}
+		if (Mode->IsResetPending() || S->Waited() < 1.0)
+		{
+			return false;
+		}
+		TestEqual(TEXT("Leaving the run: no weapons left"), CountWeapons(World, false), 0);
+		return true;
+	}));
+	EndPlay();
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([]() { UCSRunStore::bUseFile = true; return true; }));
+	return true;
+}
+
 #endif

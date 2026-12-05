@@ -40,6 +40,11 @@ void ACSTargetDummy::BeginPlay()
 	{
 		EnsureController();
 	}
+	// A run's fighting dummy holds the run's weapon for opponents (decision 0029).
+	if (Director && Director->IsInRun() && Director->GetSetup().Opponents == ECSRunOpponents::FightBack)
+	{
+		UCSRunDirector::GiveWeapon(this, Director->GetSetup().OpponentWeapon);
+	}
 	if (Director && GetStamina())
 	{
 		// A run's dummy runs on the run's stamina, like the player.

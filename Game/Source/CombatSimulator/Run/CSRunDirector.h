@@ -90,6 +90,16 @@ public:
 	 */
 	void HandlePlayerSpawned(ACSCharacter* Character);
 
+	/**
+	 * Gives Character a new weapon of a run setup's Choice (0: none), held (decision 0029). Null for
+	 * none or when it cannot be spawned. A run's player gets PlayerWeapon as it spawns at the start,
+	 * and a run's fighting dummy OpponentWeapon (ACSTargetDummy::BeginPlay).
+	 */
+	static class ACSWeapon* GiveWeapon(ACSCharacter* Character, int32 Choice);
+
+	/** A run is set up and not left (running or ended). */
+	bool IsInRun() const { return bHasSetup && State != ECSRunState::Idle; }
+
 	/** Which side of the run a hit on Victim by Other belongs to. */
 	ECSRunHitSide Classify(const ACSCharacter* Victim, const AActor* Other) const;
 
@@ -123,6 +133,10 @@ private:
 	void HandleExhausted(ACSCharacter* Who);
 	/** The run's stamina settings on Character (all on, at the usual rate, when no run is set up). */
 	void ApplyStamina(ACSCharacter* Character, bool bRun) const;
+
+	/** Where a run's floor weapons lie: this far to the right of the start, cm, this far apart along it. */
+	static constexpr float FloorWeaponsSide = 150.f;
+	static constexpr float FloorWeaponsSpacing = 60.f;
 	void DrawHud(AHUD* HUD, UCanvas* Canvas);
 	void OpenResults();
 

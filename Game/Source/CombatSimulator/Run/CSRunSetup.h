@@ -52,7 +52,9 @@ enum class ECSRunFormation : uint8
  */
 struct COMBATSIMULATOR_API FCSRunSetup
 {
-	static constexpr int32 Version = 1;
+	/** 2: the weapons (decision 0029). A version 1 setup reads as no weapons. */
+	static constexpr int32 Version = 2;
+	static constexpr int32 MaxFloorWeapons = 6;
 	static constexpr int32 MaxDummies = 8;
 	static constexpr int32 MaxLaunchers = 4;
 
@@ -72,6 +74,12 @@ struct COMBATSIMULATOR_API FCSRunSetup
 	bool bStamina = true;
 	/** Times the tuning's stamina recovery. */
 	float StaminaRecovery = 1.f;
+	/** What the player starts holding: 0 none, else 1 + an index into FCSWeaponData::All (decision 0029). */
+	int32 PlayerWeapon = 0;
+	/** What fighting dummies hold, the same way. Dummies that stand still hold nothing. */
+	int32 OpponentWeapon = 0;
+	/** Loose weapons laid near the player's start, cycling through the six. */
+	int32 FloorWeapons = 0;
 	/** Ball launchers around the player's start, aimed at it. */
 	int32 Launchers = 0;
 	/** The run ends after this long, s. 0: no limit. */
