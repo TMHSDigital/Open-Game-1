@@ -1,7 +1,8 @@
 #!/bin/sh
 # Scans the commit message for secrets before the commit is made: messages are published with
-# the commit, and the pre-commit hook only sees file content.
-uv run --locked --project tools python -m og secrets "$1" || {
-    echo "The commit message looks like it contains a secret; the commit was not made." >&2
+# the commit, and the pre-commit hook only sees file content. --identity also checks the author
+# and committer email the commit is about to publish (it must be a noreply address).
+uv run --locked --project tools python -m og secrets "$1" --identity || {
+    echo "The commit message or the commit's author or committer email looks private; the commit was not made." >&2
     exit 1
 }

@@ -8,6 +8,8 @@ on:
       - "docs/**"
       - "site/**"
       - "tools/og/**"
+      - "tools/pyproject.toml"
+      - "tools/uv.lock"
   workflow_dispatch:
 
 permissions:
@@ -20,10 +22,12 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           lfs: false
+          persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - name: Build site
         run: uv run --locked --project tools python -m og site build --out _site
@@ -33,6 +37,7 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       pages: write
       id-token: write
