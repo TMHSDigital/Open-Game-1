@@ -1,4 +1,6 @@
 #include "CSPlaytestRunner.h"
+#include "CSWeapon.h"
+#include "CSWeaponComponent.h"
 
 #include "../CSGameMode.h"
 #include "../CSPlayerController.h"
@@ -761,6 +763,167 @@ namespace CSPlaytestScenarios
 			Step.OnEnd = [Thrown](const FCtx& C)
 			{
 				C.Note(TEXT("thrown"), FString::Join(*Thrown, TEXT(", ")));
+			};
+			Steps.Add(Step);
+		}
+		return Steps;
+	}
+
+	/** The first blunt weapon (decision 0029): swings, a knockdown, putting it away, a swap from the floor, a drop. */
+	TArray<FCSPlaytestStep> BuildWeapon()
+	{
+		TArray<FCSPlaytestStep> Steps;
+		Steps.Add(SetUpRun(1, 250.f));
+		auto Held = [](const FCtx& C) -> FString
+		{
+			const ACSCharacter* Self = C.Player();
+			const ACSWeapon* W = Self && Self->GetWeapons() ? Self->GetWeapons()->GetWeapon() : nullptr;
+			if (!W)
+			{
+				return TEXT("none");
+			}
+			return W->GetData().DisplayName.ToString() + (W->GetState() == ECSWeaponState::Held ? TEXT(" (in hand)") : TEXT(" (put away)"));
+		};
+		auto Swings = [](const TCHAR* Label, float Seconds, TArray<float> At, ECSReviewCamera Camera, float Dilation)
+		{
+			FCSPlaytestStep Step;
+			Step.Label = Label;
+			Step.Seconds = Seconds;
+			Step.Camera = Camera;
+			Step.TimeDilation = Dilation;
+			TSharedRef<TArray<FString>> Thrown = MakeShared<TArray<FString>>();
+			TSharedRef<int32> Landed = MakeShared<int32>(0);
+			Step.OnStart = [Thrown, Landed](const FCtx& C)
+			{
+				Thrown->Reset();
+				*Landed = 0;
+				ACSCharacter* Self = C.Player();
+				if (Self && Self->GetWeapons() && !Self->GetWeapons()->GetWeapon())
+				{
+					UCSRunDirector::GiveWeapon(Self, 1);
+				}
+				if (Self && Self->GetStamina())
+				{
+					Self->GetStamina()->Refill();
+				}
+				C.PlaceAtDummy(90.f, 0.f);
+			};
+			Step.OnTick = [Thrown, Landed, At](const FCtx& C, float Time, float DeltaTime)
+			{
+				ACSCharacter* Self = C.Player();
+				if (!Self)
+				{
+					return;
+				}
+				C.AimAtDummy();
+				for (const float T : At)
+				{
+					if (Time >= T && Time - DeltaTime < T && Self->Attack())
+					{
+						Thrown->Add(FCSStrikeMoveData::Describe(Self->GetStrike()->GetMove()));
+					}
+				}
+				if (Self->GetStrike()->HasLanded() && Self->GetStrike()->GetPhase() == ECSStrikePhase::Recover && Thrown->Num() > *Landed)
+				{
+					*Landed = Thrown->Num();
+				}
+			};
+			Step.OnEnd = [Thrown, Landed](const FCtx& C)
+			{
+				C.Note(TEXT("thrown"), FString::Join(*Thrown, TEXT(", ")));
+				const ACSTargetDummy* Dummy = C.Dummy();
+				C.Note(TEXT("dummy"), Dummy && Dummy->IsRagdolled() ? TEXT("down") : TEXT("standing"));
+			};
+			return Step;
+		};
+		Steps.Add(Swings(TEXT("a pipe in hand: forehand, then backhand (slow motion)"), 2.4f, {0.3f, 0.9f}, ECSReviewCamera::Front, 0.5f));
+		Steps.Add(Swings(TEXT("forehand and backhand from the side"), 2.5f, {0.3f, 0.95f}, ECSReviewCamera::Side, 1.f));
+		Steps.Add(Swings(TEXT("four swings at a standing dummy"), 4.f, {0.3f, 0.95f, 2.0f, 2.65f}, ECSReviewCamera::Side, 1.f));
+		{
+			FCSPlaytestStep Step;
+			Step.Label = TEXT("put the pipe away (E), then a jab");
+			Step.Seconds = 3.f;
+			Step.Camera = ECSReviewCamera::Side;
+			TSharedRef<FString> Move = MakeShared<FString>();
+			Step.OnStart = [](const FCtx& C)
+			{
+				C.Mode->ResetPlayground();
+			};
+			Step.OnTick = [Move, Held](const FCtx& C, float Time, float DeltaTime)
+			{
+				ACSCharacter* Self = C.Player();
+				if (!Self || C.Mode->IsResetPending())
+				{
+					return;
+				}
+				if (Time >= 0.8f && Time - DeltaTime < 0.8f)
+				{
+					UCSRunDirector::GiveWeapon(Self, 1);
+					C.PlaceAtDummy(80.f, 0.f);
+				}
+				if (Time >= 1.3f && Time - DeltaTime < 1.3f)
+				{
+					C.Check(TEXT("put away"), Self->GetWeapons()->ToggleDraw());
+					C.Note(TEXT("carried"), Held(C));
+				}
+				if (Time >= 2.0f && Time - DeltaTime < 2.0f && Self->Attack())
+				{
+					*Move = FCSStrikeMoveData::Describe(Self->GetStrike()->GetMove());
+				}
+			};
+			Step.OnEnd = [Move](const FCtx& C)
+			{
+				C.Note(TEXT("put away, the attack key threw"), *Move);
+				C.Check(TEXT("a jab with the weapon put away"), *Move == TEXT("jab"));
+			};
+			Steps.Add(Step);
+		}
+		{
+			FCSPlaytestStep Step;
+			Step.Label = TEXT("pick up a hammer from the floor (E): the pipe is dropped for it");
+			Step.Seconds = 3.f;
+			Step.Camera = ECSReviewCamera::Front;
+			TSharedRef<TWeakObjectPtr<ACSWeapon>> Hammer = MakeShared<TWeakObjectPtr<ACSWeapon>>();
+			Step.OnStart = [Hammer](const FCtx& C)
+			{
+				ACSCharacter* Self = C.Player();
+				if (!Self)
+				{
+					return;
+				}
+				Self->GetWeapons()->ToggleDraw();
+				const FVector At = Self->GetActorLocation() + Self->GetActorForwardVector() * 70.f - FVector(0.f, 0.f, 70.f);
+				*Hammer = ACSWeapon::Spawn(C.World, *FCSWeaponData::Find(TEXT("hammer")), FTransform(At));
+			};
+			Step.OnTick = [Held](const FCtx& C, float Time, float DeltaTime)
+			{
+				ACSCharacter* Self = C.Player();
+				if (Self && Time >= 1.0f && Time - DeltaTime < 1.0f)
+				{
+					C.Check(TEXT("picked up"), Self->GetWeapons()->Interact());
+					C.Note(TEXT("carried"), Held(C));
+				}
+			};
+			Step.OnEnd = [Hammer](const FCtx& C)
+			{
+				const ACSCharacter* Self = C.Player();
+				C.Check(TEXT("the hammer is in hand"), Self && Self->GetWeapons()->GetHeldWeapon() == Hammer->Get());
+			};
+			Steps.Add(Step);
+		}
+		{
+			FCSPlaytestStep Step;
+			Step.Label = TEXT("drop the hammer (G)");
+			Step.Seconds = 2.f;
+			Step.Camera = ECSReviewCamera::Front;
+			Step.OnTick = [Held](const FCtx& C, float Time, float DeltaTime)
+			{
+				ACSCharacter* Self = C.Player();
+				if (Self && Time >= 0.5f && Time - DeltaTime < 0.5f)
+				{
+					C.Check(TEXT("dropped"), Self->GetWeapons()->Drop());
+					C.Note(TEXT("carried"), Held(C));
+				}
 			};
 			Steps.Add(Step);
 		}
@@ -1568,7 +1731,7 @@ UCSPlaytestRunner::UCSPlaytestRunner()
 
 TArray<FString> UCSPlaytestRunner::ScenarioNames()
 {
-	return {TEXT("locomotion"), TEXT("stance"), TEXT("punch"), TEXT("knockdown"), TEXT("fight"), TEXT("moves"), TEXT("stamina"), TEXT("body"), TEXT("screens"), TEXT("motion"), TEXT("strikes")};
+	return {TEXT("locomotion"), TEXT("stance"), TEXT("punch"), TEXT("knockdown"), TEXT("fight"), TEXT("moves"), TEXT("stamina"), TEXT("body"), TEXT("screens"), TEXT("motion"), TEXT("strikes"), TEXT("weapon")};
 }
 
 TArray<FCSPlaytestStep> UCSPlaytestRunner::BuildScenario(const FString& Name)
@@ -1581,6 +1744,7 @@ TArray<FCSPlaytestStep> UCSPlaytestRunner::BuildScenario(const FString& Name)
 	if (Name == TEXT("fight")) { return BuildFight(); }
 	if (Name == TEXT("moves")) { return BuildMoves(); }
 	if (Name == TEXT("stamina")) { return BuildStamina(); }
+	if (Name == TEXT("weapon")) { return BuildWeapon(); }
 	if (Name == TEXT("body")) { return BuildBody(); }
 	if (Name == TEXT("screens")) { return BuildScreens(); }
 	if (Name == TEXT("motion")) { return BuildMotion(); }

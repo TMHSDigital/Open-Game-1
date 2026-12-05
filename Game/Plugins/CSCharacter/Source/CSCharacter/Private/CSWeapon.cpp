@@ -113,6 +113,11 @@ void ACSWeapon::BeginPlay()
 {
 	Super::BeginPlay();
 	Home = GetActorTransform();
+	// A weapon placed in a map keeps the mesh saved with it; make sure it is this weapon's.
+	if (MeshComponent->GetStaticMesh() == nullptr || MeshComponent->GetStaticMesh()->GetPathName() != GetData().Mesh.ToString())
+	{
+		ApplyMesh();
+	}
 	// Simulation set in the constructor does not take before the mesh is there.
 	if (State == ECSWeaponState::Loose)
 	{

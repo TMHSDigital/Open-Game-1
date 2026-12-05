@@ -325,6 +325,31 @@ def build_physics_boxes(obstacle):
     spawn_text("PhysicsBox_Label", "Physics boxes", (900, -500, 160), size=30)
 
 
+WEAPON_CLASS = "/Script/CSCharacter.CSWeapon"
+# The six weapons of decision 0028, in FCSWeaponData::All's order.
+WEAPON_IDS = ("rusty_pipe", "nail_bat", "hammer", "crowbar", "tire_iron", "police_baton")
+
+
+def build_weapon_rack(marker):
+    """The six weapons (ACSWeapon, decision 0029) lying loose in a row beside the player start, to
+    pick up with E and try without a run. A playground reset puts them back here."""
+    cls = unreal.load_class(None, WEAPON_CLASS)
+    if cls is None:
+        raise RuntimeError("Could not load " + WEAPON_CLASS + " (build the game first)")
+    x0, y = -480.0, 260.0
+    spawn_box("Weapons_Marker", (x0 + 150.0, y, 0.2), (380, 120, 0.4), marker, folder="Gym/Weapons",
+              tags=("WeaponsMarker",), collision=False)
+    for i, weapon_id in enumerate(WEAPON_IDS):
+        # Lying on the floor, the head toward +Y (away from the lane).
+        weapon = spawn(cls, "Weapon_" + weapon_id, unreal.Vector(x0 + i * 60.0, y - 30.0, 12.0),
+                       unreal.Rotator(roll=0, pitch=0, yaw=90.0), "Gym/Weapons")
+        # Setting the property in the editor runs the construction again, which sets the mesh.
+        weapon.set_editor_property("weapon_id", unreal.Name(weapon_id))
+    label = spawn_text("Weapons_Label", "Weapons: E to pick up", (x0 + 150.0, y + 90.0, 0.5), yaw=180, size=25,
+                       folder="Gym/Weapons")
+    label.set_actor_rotation(unreal.Rotator(roll=0, pitch=90, yaw=180), False)
+
+
 def spawn_dummy(marker, x, y, yaw, folder="Dummy"):
     """A target dummy (ACSTargetDummy, tag Dummy) standing on a marked square, facing yaw."""
     cls = unreal.load_class(None, DUMMY_CLASS)
@@ -395,6 +420,7 @@ def build():
     # In open floor between the start and the physics boxes, facing the start.
     spawn_dummy(marker, 300.0, -450.0, 140.0, folder="Gym/Dummy")
     build_launcher(marker)
+    build_weapon_rack(marker)
     save_map(GYM_MAP)
 
 

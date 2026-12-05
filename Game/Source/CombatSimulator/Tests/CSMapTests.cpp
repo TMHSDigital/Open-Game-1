@@ -13,6 +13,8 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "CSCharacter.h"
 #include "CSBallLauncher.h"
+#include "CSWeapon.h"
+#include "EngineUtils.h"
 #include "CSHitBall.h"
 #include "CSPhysicsBodyComponent.h"
 #include "CSTuningOverrides.h"
@@ -666,6 +668,36 @@ bool FCSMapsGymDummyLauncherAndResetTest::RunTest(const FString& Parameters)
 			return true;
 		}
 		return false;
+	}));
+	EndPlay();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSMapsGymWeaponRackTest, "CombatSimulator.CS.Maps.GymWeaponRack", CSMapTests::TestFlags)
+bool FCSMapsGymWeaponRackTest::RunTest(const FString& Parameters)
+{
+	using namespace CSMapTests;
+	StartPlay(this, GymMap, 1.5f);
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this]()
+	{
+		UWorld* World = PlayWorld();
+		TSet<FName> Ids;
+		int32 Count = 0;
+		const ACSCharacter* Player = PlayerCharacter(World);
+		for (TActorIterator<ACSWeapon> It(World); It; ++It)
+		{
+			++Count;
+			Ids.Add(It->WeaponId);
+			TestTrue(FString::Printf(TEXT("%s lies loose"), *It->WeaponId.ToString()), It->GetState() == ECSWeaponState::Loose);
+			if (Player)
+			{
+				TestTrue(FString::Printf(TEXT("%s is near the start"), *It->WeaponId.ToString()),
+					FVector::Dist2D(It->GetActorLocation(), Player->GetActorLocation()) < 600.f);
+			}
+		}
+		TestEqual(FString(TEXT("The gym has six weapons")) + Regenerate, Count, 6);
+		TestEqual(TEXT("One of each"), Ids.Num(), FCSWeaponData::All().Num());
+		return true;
 	}));
 	EndPlay();
 	return true;

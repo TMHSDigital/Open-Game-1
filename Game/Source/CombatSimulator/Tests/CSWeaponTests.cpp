@@ -756,4 +756,13 @@ bool FCSWeaponsArmedOpponentTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSWeaponsScenarioTest, "CombatSimulator.CS.Weapons.PlaytestScenario", CSWeaponTests::TestFlags)
+bool FCSWeaponsScenarioTest::RunTest(const FString& Parameters)
+{
+	TestTrue(TEXT("There is a weapon play-test scenario"), UCSPlaytestRunner::ScenarioNames().Contains(TEXT("weapon")));
+	const TArray<FCSPlaytestStep> Steps = UCSPlaytestRunner::BuildScenario(TEXT("weapon"));
+	TestTrue(TEXT("It has its steps"), Steps.Num() >= 6);
+	return true;
+}
+
 #endif
