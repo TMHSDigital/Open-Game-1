@@ -111,7 +111,7 @@ def test_not_an_image_is_skipped(tmp_path):
 
 def test_pragma_suppresses_only_its_line():
     text = f"STEAM_APPID={'1234567'}  # {PRAGMA}\nSTEAM_APPID={'7654321'}"  # og-secrets: allow
-    found = scan_text(text, "tools/tests/fixture.py")
+    found = scan_text(text, str(TOOLS / "tests" / "fixture.py"))
     assert [f.line for f in found] == [2]
 
 
@@ -519,3 +519,226 @@ def test_flags_this_accounts_home_path_in_a_binary_asset(monkeypatch):
     assert og_secrets._scan_blob("Art/ThirdParty/Pack/Original.fbx", other) == []
     unix = "/home/alexq/projects/x.blend"
     assert [f.rule for f in og_secrets.scan_text(unix, "notes.md")] == ["home-path"]
+
+
+# --- issue 109: local Steam values in worktrees and in common .env syntax ---------------------
+
+def test_parse_env_reads_export_quotes_and_comments():
+    text = ("# comment\n"
+            "export STEAM_APPID=1234567  # the app\n"  # og-secrets: allow
+            "STEAM_DEPOT_WIN = '7654321'\n"  # og-secrets: allow
+            'STEAM_BUILD_ACCOUNT="name # not a comment"\n'  # og-secrets: allow
+            "EMPTY=\n"
+            "no equals sign\n")
+    assert og_secrets.parse_env(text) == {
+        "STEAM_APPID": "1234567", "STEAM_DEPOT_WIN": "7654321",  # og-secrets: allow
+        "STEAM_BUILD_ACCOUNT": "name # not a comment",  # og-secrets: allow
+        "EMPTY": ""}
+
+
+def _no_local_env(monkeypatch):
+    for k in og_secrets.LOCAL_VALUE_KEYS:
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(og_secrets, "_local_rx", None)
+
+
+def test_local_values_come_from_the_main_checkout_env_in_a_worktree(tmp_path, monkeypatch):
+    main = tmp_path / "main"
+    main.mkdir()
+    git(main, "init", "-q", "-b", "main")
+    commit_all_empty = ["-c", "user.name=t", "-c", "user.email=t@example.com",
+                        "-c", "core.hooksPath=none", "commit", "-q", "--allow-empty", "-m", "x"]
+    git(main, *commit_all_empty)
+    git(main, "worktree", "add", "-q", str(tmp_path / "wt"), "-b", "wt")
+    value = "zq" + "98765"
+    (main / ".env").write_text(f"export STEAM_APPID={value}  # local\n", "utf-8")
+    _no_local_env(monkeypatch)
+    monkeypatch.setattr(og_secrets, "_pragma_root", None)  # restored after the test
+    monkeypatch.chdir(tmp_path / "wt")
+    try:
+        found = scan_text(f"build for {value} done", "docs/x.md")
+    finally:
+        monkeypatch.setattr(og_secrets, "_local_rx", None)
+    assert [f.rule for f in found] == ["steam-local-value"]
+    assert value not in found[0].excerpt_redacted
+
+
+# --- issue 110: tokens of other services ------------------------------------------------------
+
+@pytest.mark.parametrize("rule,line", [
+    ("ai-api-key", "ANTHROPIC_API_KEY=" + "sk-ant-" + "api03-" + "a1B2" * 10),
+    ("ai-api-key", "key: " + "sk-proj-" + "Ab3" * 15),
+    ("huggingface-token", "HF_TOKEN=" + "hf_" + "aB3d" * 9),
+    ("slack-token", "xoxp-" + "1234567890-abcdefghij"),
+    ("webhook-url", "https://discord.com/api/webhooks/" + "123456/" + "a" * 40),
+    ("webhook-url", "https://hooks.slack.com/services/" + "T000/B000/" + "x" * 24),
+    ("google-api-key", "src?key=" + "AIza" + "Sy" + "b" * 33),
+    ("stripe-key", "sk_live_" + "a1" * 12),
+    ("npm-token", "//registry.npmjs.org/:_authToken=" + "npm_" + "a1" * 18),
+    ("steam-api-key", "https://api.steampowered.com/ISteamUser/x/v2/?key=" + KEY + "&steamids=1"),
+])
+def test_flags_tokens_of_other_services(rule, line):
+    found = scan_text(line, "docs/x.md")
+    assert rule in {f.rule for f in found}, line
+    assert all("***" in f.excerpt_redacted for f in found)
+
+
+@pytest.mark.parametrize("line", [
+    "the sk-learn-style-kebab-case-name-that-is-really-long-here",
+    "hf_hub_download(repo_id)",
+    "uses the hf_transfer package",
+    "xoxo hugs",
+    "AIza is the prefix of a Google key",
+    "sk_test_" + "a1" * 12,
+    "npm_config_cache=foo",
+])
+def test_ordinary_text_near_token_shapes_is_not_flagged(line):
+    assert scan_text(line, "docs/x.md") == [], line
+
+
+def test_selftest_covers_every_new_rule():
+    assert og_secrets.selftest()
+    for rule in ("ai-api-key", "huggingface-token", "slack-token", "webhook-url",
+                 "google-api-key", "stripe-key", "npm-token"):
+        assert rule in og_secrets._POSITIVE
+
+
+# --- issue 111: archives ----------------------------------------------------------------------
+
+def _zip(entries: dict, **kw) -> bytes:
+    import io
+    import zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for name, data in entries.items():
+            zf.writestr(name, data)
+    return buf.getvalue()
+
+
+def test_zip_members_are_scanned_and_named(tmp_path):
+    z = tmp_path / "pack.zip"
+    z.write_bytes(_zip({"readme.txt": "hello", "config/.env": f"TOKEN={GHP}\n"}))
+    found = scan_paths([z])
+    assert [(f.rule, f.path) for f in found] == [("github-token", f"{z}!config/.env")]
+
+
+def test_zip_based_document_is_scanned(tmp_path):
+    doc = tmp_path / "notes.docx"
+    doc.write_bytes(_zip({"word/document.xml": f"<w:t>{MAIL}</w:t>"}))
+    assert [f.rule for f in scan_paths([doc])] == ["private-email"]
+
+
+def test_nested_and_compressed_archives_are_scanned(tmp_path):
+    import gzip
+    import io
+    import tarfile
+    inner = _zip({"key.txt": VALVE})
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tf:
+        info = tarfile.TarInfo("pack/inner.zip")
+        info.size = len(inner)
+        tf.addfile(info, io.BytesIO(inner))
+    tgz = tmp_path / "bundle.tgz"
+    tgz.write_bytes(gzip.compress(buf.getvalue()))
+    found = scan_paths([tgz])
+    assert [f.rule for f in found] == ["valve-confidential"]
+    assert found[0].path.endswith("bundle.tar!pack/inner.zip!key.txt")
+    gz = tmp_path / "notes.md.gz"
+    gz.write_bytes(gzip.compress(f"mail {MAIL}".encode()))
+    assert [f.rule for f in scan_paths([gz])] == ["private-email"]
+
+
+def test_member_name_is_scanned(tmp_path):
+    z = tmp_path / "a.zip"
+    z.write_bytes(_zip({f"{MAIL}.txt": "x"}))
+    assert "private-email" in {f.rule for f in scan_paths([z])}
+
+
+@pytest.mark.parametrize("data,why", [
+    (b"7z\xbc\xaf\x27\x1c" + b"\0" * 32, "7z"),
+    (b"Rar!\x1a\x07\x00" + b"\0" * 32, "rar"),
+    (b"PK\x03\x04" + b"garbage" * 10, "cannot read archive"),
+])
+def test_unopenable_archive_is_a_finding_not_a_pass(tmp_path, data, why):
+    f = tmp_path / "pack.bin"
+    f.write_bytes(data)
+    found = scan_paths([f])
+    assert [x.rule for x in found] == ["unscannable-archive"] and why in found[0].excerpt_redacted
+
+
+def test_archive_over_the_size_limit_is_a_finding(tmp_path, monkeypatch):
+    monkeypatch.setattr(og_secrets, "ARCHIVE_MAX_BYTES", 1000)
+    z = tmp_path / "big.zip"
+    z.write_bytes(_zip({"big.txt": "a" * 5000}))
+    found = og_secrets._scan_blob(str(z), z.read_bytes(), _budget=[1000])
+    assert [x.rule for x in found] == ["unscannable-archive"]
+
+
+def test_compressed_binary_asset_keeps_its_rules(tmp_path):
+    # A .blend saved with (gzip) compression is read decompressed, as a .blend: the email rule
+    # stays off for it, every other rule runs.
+    import gzip
+    blend = gzip.compress(b"BLENDER\n" + MAIL.encode() + b"\n" + GHP.encode())
+    found = og_secrets._scan_blob("Art/x.blend", blend)
+    assert [f.rule for f in found] == ["github-token"]
+
+
+def test_zstd_compressed_binary_asset_is_not_an_archive_finding():
+    assert og_secrets._scan_blob("Art/x.blend", b"\x28\xb5\x2f\xfd" + b"\0" * 64) == []
+
+
+# --- issue 112: the pragma and relative paths -------------------------------------------------
+
+def test_pragma_does_not_apply_to_a_relative_path_outside_the_fixtures(tmp_path, monkeypatch):
+    # Run from docs/, "tools/tests/x.md" is docs/tools/tests/x.md: not a fixture file.
+    root = TOOLS.parent
+    monkeypatch.chdir(root / "docs")
+    text = f"STEAM_APPID={'1234567'}  # {PRAGMA}"  # og-secrets: allow
+    assert [f.rule for f in scan_text(text, "tools/tests/x.md")] == ["steam-id"]
+    monkeypatch.chdir(root / "tools")
+    assert scan_text(text, "tests/fixture.py") == []
+
+
+def test_index_paths_use_the_pragma_from_the_repository_root(tmp_path, monkeypatch):
+    # Index paths are root-relative whatever the working directory.
+    monkeypatch.chdir(TOOLS.parent / "docs")
+    text = f"STEAM_APPID={'1234567'}  # {PRAGMA}"  # og-secrets: allow
+    assert scan_text(text, "tools/tests/x.py", pragma_path=TOOLS / "tests" / "x.py") == []
+
+
+def test_lfs_pointer_path_is_scanned_with_pointers_ok(tmp_path):
+    git(tmp_path, "init", "-q")
+    name = f"Art/{MAIL}.uasset"
+    stage_lfs_pointer(tmp_path, name, "0" * 64, 10)
+    from og import secrets
+    found = secrets._scan_index_entries([name], tmp_path, lfs_pointers_ok=True)
+    assert "private-email" in {f.rule for f in found}
+
+
+# --- issue 113: commit identity ---------------------------------------------------------------
+
+def test_commit_identity_is_checked(tmp_path, monkeypatch):
+    git(tmp_path, "init", "-q", "-b", "main")
+    private = "someone" + "@" + "gmail.com"
+    for email in ("1+t@users.noreply.github.com", private):
+        git(tmp_path, "-c", "user.name=t", "-c", f"user.email={email}", "-c", "core.hooksPath=none",
+            "commit", "-q", "--allow-empty", "-m", "x")
+    monkeypatch.chdir(tmp_path)
+    found = og_secrets.identity_findings(["HEAD~1", "HEAD"])
+    assert [(f.path, f.rule) for f in found] == [("commit HEAD", "private-email")] * 2
+    assert all(private not in f.excerpt_redacted for f in found)
+    bad = og_secrets.identity_findings(["--output=x"])
+    assert [f.rule for f in bad] == ["unscannable-identity"]
+    assert not (tmp_path / "x").exists()
+
+
+def test_next_commit_identity_is_checked(tmp_path, monkeypatch):
+    git(tmp_path, "init", "-q")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GIT_AUTHOR_NAME", "t")
+    monkeypatch.setenv("GIT_COMMITTER_NAME", "t")
+    monkeypatch.setenv("GIT_AUTHOR_EMAIL", "1+t@users.noreply.github.com")
+    monkeypatch.setenv("GIT_COMMITTER_EMAIL", "noreply@github.com")
+    assert og_secrets.identity_findings() == []
+    monkeypatch.setenv("GIT_AUTHOR_EMAIL", "someone" + "@" + "gmail.com")
+    assert [f.rule for f in og_secrets.identity_findings()] == ["private-email"]

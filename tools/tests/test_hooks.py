@@ -34,10 +34,16 @@ SH = _sh()
 pytestmark = pytest.mark.skipif(SH is None or shutil.which("uv") is None, reason="needs sh and uv")
 
 
+# The commit identity the hooks see: a noreply address, so the tests do not depend on (or read)
+# the machine's own git configuration, and work on CI where none is set.
+NOREPLY = {"GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "1+test@users.noreply.github.com",
+           "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "1+test@users.noreply.github.com"}
+
+
 def hook(name: str, *args: str, env: dict | None = None) -> subprocess.CompletedProcess:
     return subprocess.run([SH, f"tools/hooks/{name}", *args], cwd=ROOT, capture_output=True,
                           text=True, encoding="utf-8", errors="replace",
-                          env={**os.environ, **(env or {})})
+                          env={**os.environ, **NOREPLY, **(env or {})})
 
 
 def test_commit_msg_hook_blocks_a_message_with_a_secret(tmp_path):
@@ -54,6 +60,18 @@ def test_commit_msg_hook_passes_an_ordinary_message(tmp_path):
     msg.write_text("fix: something\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n", "utf-8")
     r = hook("commit-msg", str(msg))
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("var", ["GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"])
+def test_commit_msg_hook_blocks_a_private_commit_email(tmp_path, var):
+    # Every commit publishes its author and committer email (issue 113).
+    msg = tmp_path / "COMMIT_EDITMSG"
+    msg.write_text("fix: something\n", "utf-8")
+    private = "someone" + "@" + "gmail.com"
+    r = hook("commit-msg", str(msg), env={var: private})
+    assert r.returncode == 1
+    assert "private-email" in r.stdout and "not a noreply address" in r.stdout
+    assert private not in r.stdout + r.stderr
 
 
 def test_commit_msg_hook_blocks_when_the_message_cannot_be_read(tmp_path):
