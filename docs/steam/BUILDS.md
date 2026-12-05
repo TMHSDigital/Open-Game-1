@@ -35,4 +35,5 @@ Do not edit rows by hand unless Steam and the ledger disagree and you are fixing
 | 0.1.23 | 27001600 | 4401201f6407cc9298b3254bb8ec6c898b15eff3 | 2026-11-28T22:38:35Z | 2026-11-28T22:38:35Z | 2026-11-29T15:57:12Z | 2026-11-29T03:36:14Z |  | Bruising: body parts darken toward red, then purple, as hits land (decision 0027); Show bruises setting |
 | 0.1.24 | 27012573 | 875b5d912dd5b604a62a8c6fd2ccc542e70812a2 | 2026-11-29T15:57:12Z | 2026-11-29T15:57:12Z | 2026-11-29T22:00:54Z |  |  | Hit sounds are now in the Steam build, so hits are heard (#96) |
 | 0.1.25 | 27017565 | d5369256cb3099abe5232a0648a1b87765d1ec02 | 2026-11-29T22:00:54Z | 2026-11-29T22:00:54Z | 2026-12-03T03:57:51Z |  |  | Strike pressed during a strike is kept for the next (#91); hold or toggle for block and sprint (#92); hit pause setting (#95); run history keeps unread lines (#93) |
-| 0.1.26 | 27106067 | 09df228b33de093426edd84a9f74dcfdda92bf95 | 2026-12-03T03:57:51Z | 2026-12-03T03:57:51Z |  |  |  |  |
+| 0.1.26 | 27106067 | 09df228b33de093426edd84a9f74dcfdda92bf95 | 2026-12-03T03:57:51Z | 2026-12-03T03:57:51Z | 2026-12-05T18:15:06Z |  |  |  |
+| 0.1.27 | 27170849 | cdcb9ce511e34bd000a6e4b5d38f967c59532315 | 2026-12-05T18:15:06Z | 2026-12-05T18:15:06Z |  |  |  |  |
