@@ -87,8 +87,19 @@ def test_shuffle_stride_is_the_planted_foot_speed():
     swing, cycle = c["SHUFFLE_SWING"], c["SHUFFLE_FRAMES"] / c["FPS"]
     assert abs(speed - c["SHUFFLE_STRIDE"] / ((1.0 - swing) * cycle)) < 1e-6
     assert speed > c["SHUFFLE_STRIDE"] / cycle + 1.0
+    # Since decision 0031 the shuffles in the game are captured footwork: their stride is the boxer's,
+    # measured when the loop is cut, and the formula above is only the keyframed fallback's.
     for clip in ("A_Stance_Shuffle", "A_Stance_ShuffleSide"):
-        assert abs(TABLE[clip]["stride_cm_s"] - round(speed, 2)) < 1e-6, f"{clip} stride in strikes.json is stale"
+        assert 20.0 < TABLE[clip]["stride_cm_s"] < 150.0, f"{clip}: a boxer's step, not {TABLE[clip]['stride_cm_s']} cm/s"
+
+
+def test_captured_loops_have_a_stride_and_close():
+    # Decision 0031: the locomotion and stance loops are full-body captures with a measured stride.
+    for clip, low, high in (("A_Loco_Walk", 100, 180), ("A_Loco_Jog", 250, 400), ("A_Loco_Run", 350, 550),
+                            ("A_Stance_Shuffle", 20, 150), ("A_Stance_ShuffleSide", 20, 150)):
+        row = TABLE[clip]
+        assert row["loop"] and row["active"] is None, f"{clip} is a loop"
+        assert low < row["stride_cm_s"] < high, f"{clip}: stride {row['stride_cm_s']} cm/s"
 
 
 def test_full_build_keeps_known_clips_it_did_not_build():
