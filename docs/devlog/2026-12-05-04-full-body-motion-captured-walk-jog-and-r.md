@@ -13,7 +13,7 @@ clip: null
 
 ## Narrative
 
-<!-- narrative -->
+After the owner approved the full-body strikes, the same retarget went to locomotion (decision 0031). The extractor now cuts one gait cycle from a straight take, from one left step to the next: a natural walk at 1.3 m/s (CMU 35_01), a jog at 3.2 m/s (35_17) and the fastest straight run in the database at 4.1 m/s (16_46). The builder poses every body bone from the capture, squares the hips to the travel, takes the travel out evenly so the clip plays in place, and spreads what is left between the last frame and the first over the cycle, so the loop has no jump. The clips replace the stand-ins in the ground blend space, and the jog in the stance one, each with its own stride speed, so the existing stride matching plays them at the right rate. The walk speed came down from 180 to 140 cm/s, near a real walk; the sprint still plays the run about 1.4 times faster. In play the walk now rolls heel to toe with the arms swinging opposite the legs, and the run leans into it. Still stand-ins: standing idle, crouching and jumping; still keyframed: the lead hook and the kick, and the stance shuffle. Those are next.
 
 ## Changes
 
