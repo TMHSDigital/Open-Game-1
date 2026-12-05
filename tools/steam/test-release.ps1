@@ -19,7 +19,7 @@ function Check([string]$Name, [bool]$Condition, [string]$Detail = '') {
     else {
         $script:failures++
         Write-Host "FAIL $Name"
-        if ($Detail) { Write-Host ($Detail -split "`n" | Select-Object -Last 25 | ForEach-Object { "     | $_" } | Out-String) }
+        if ($Detail) { Write-Host ($Detail -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 25 | ForEach-Object { "     | $_" } | Out-String) }
     }
 }
 
@@ -61,6 +61,7 @@ New-Item -ItemType Directory -Force -Path $bin, (Join-Path $build 'CombatSimulat
 Set-Content (Join-Path $build 'CombatSimulator.exe') 'launcher'
 Set-Content (Join-Path $bin 'CombatSimulator-Win64-Shipping.exe') 'shipping'
 Set-Content (Join-Path $bin 'CombatSimulator-Win64-Shipping.pdb') 'pdb'
+Set-Content (Join-Path $bin 'CombatSimulator-Win64-Shipping.psym') 'psym'
 Set-Content (Join-Path $bin 'CombatSimulator.exe') 'STALE development exe'
 Set-Content (Join-Path $bin 'CombatSimulator.pdb') 'STALE development pdb'
 Set-Content (Join-Path $bin 'CombatSimulator-Win64-DebugGame.exe') 'STALE debuggame exe'
@@ -75,13 +76,21 @@ Set-Content (Join-Path $build 'Manifest_NonUFSFiles_Win64.txt') 'manifest'
 Set-Content (Join-Path $build 'crashreporter.sym') 'symbols'
 Set-Content (Join-Path $build 'NOTICES.txt') 'notices'
 
-# Fake check command: gates 6 (tests), 7 (secrets), 8 (assets) and the promoted draft scan run
-# it with the check name. release.ps1 puts the real command in RELEASE_REAL_CHECK (JSON); with
+# Fake check command: gates 6 (tests), 7 (secrets), 8 (assets), packaging, gate 11 (start) and the
+# promoted draft scan run it with the check name. release.ps1 puts the real command in RELEASE_REAL_CHECK (JSON); with
 # FAKE_CHECK_REAL=<name> the fake runs that real command instead of pretending.
 $checkCmd = Join-Path $tmp 'fake-check.ps1'
 Set-Content $checkCmd @'
 param([string]$Name)
 if ($env:FAKE_CHECK_FAIL -eq $Name) { Write-Output "fake $Name check failed"; exit 1 }
+if ($Name -eq 'package') {
+    # Stands in for tools/ue/package.ps1: the fixture archive is the package; the stamp is written
+    # by the real env.ps1 code from the repo release.ps1 runs in (its current directory).
+    . $env:FAKE_ENV_PS1
+    Write-PackageStamp $env:CS_PACKAGE_DIR 'Shipping' (Get-SourceState (Get-Location).Path)
+    Write-Output $env:CS_PACKAGE_DIR
+    exit 0
+}
 if ($env:FAKE_CHECK_REAL -eq $Name) {
     $real = @($env:RELEASE_REAL_CHECK | ConvertFrom-Json)
     $exe = $real[0]; $rest = @($real | Select-Object -Skip 1)
@@ -155,6 +164,7 @@ function Invoke-Release([string[]]$Arguments, [hashtable]$EnvOverride = @{}, [sw
         FAKE_STEAMCMD_MODE = 'ok'; FAKE_STEAMCMD_BUILDID = '98765'; FAKE_STEAMCMD_BRANCHES = $null
         FAKE_CHECK_FAIL = $null; FAKE_CHECK_REAL = $null; FAKE_STEAMCMD_INFO = $null; FAKE_STEAMCMD_LOG = $null
         GH_RECORD = $script:fx.Record; GH_FAIL = $null; PATH = "$shimDir;$env:PATH"
+        FAKE_ENV_PS1 = (Join-Path $realRoot 'tools\ue\env.ps1'); CS_PACKAGE_DIR = $null
     }
     foreach ($k in $EnvOverride.Keys) { $envVars[$k] = $EnvOverride[$k] }
     $saved = @{}
@@ -165,7 +175,7 @@ function Invoke-Release([string[]]$Arguments, [hashtable]$EnvOverride = @{}, [sw
     $base = @()
     if (-not $NoDefaults) {
         $base = @('-RepoDir', $script:fx.Repo, '-WorkDir', $script:fx.Work, '-BuildDir', $build,
-            '-SteamCmd', $fakeSteamcmd, '-CheckCommand', $checkCmd, '-SkipPackage')
+            '-SteamCmd', $fakeSteamcmd, '-CheckCommand', $checkCmd)
     }
     try {
         $out = & pwsh -NoProfile -File $Script @Arguments @base 2>&1
@@ -191,6 +201,13 @@ function Get-LedgerRows([string]$Path) {
         }
     }
     , $rows
+}
+
+# The fixture archive's package stamp (tools/ue/package.ps1 writes the real one): $null removes it.
+$stampPath = "$build.stamp.json"
+function Set-Stamp([string]$Commit, [bool]$Dirty = $false, [string]$Config = 'Shipping') {
+    if (-not $Commit) { Remove-Item -LiteralPath $stampPath -ErrorAction SilentlyContinue; return }
+    [ordered]@{ commit = $Commit; dirty = $Dirty; config = $Config; packaged_utc = '2026-12-05T10:00:00Z' } | ConvertTo-Json | Set-Content -LiteralPath $stampPath
 }
 
 function New-TempLedger([string[]]$Rows) {
@@ -219,6 +236,35 @@ try {
     Check 'env.ps1 reads a key from a .env file when the variable is not set' ("$fromFile" -eq 'D:\Engines\UE_5.8') "$fromFile"
     Check 'env.ps1: an empty .env value counts as not set' (-not "$emptyKey") "$emptyKey"
     Check 'env.ps1: the environment variable wins over .env' ("$fromEnv" -eq (Join-Path $tmp 'FromEnvironment')) "$fromEnv"
+    # An editor counts as having this project open only for this checkout's .uproject (issue 137).
+    $matcher = & pwsh -NoProfile -Command @"
+. '$envScript'
+`$p = 'D:\Work\Open-Game-1\Game\CombatSimulator.uproject'
+@(
+  (Test-OpensProject '"C:\UE\UnrealEditor.exe" "D:\Work\Open-Game-1\Game\CombatSimulator.uproject" -game' `$p),
+  (Test-OpensProject 'UnrealEditor-Cmd.exe d:/work/open-game-1//game/combatsimulator.uproject -ExecCmds=x' `$p),
+  (Test-OpensProject 'UnrealEditor-Cmd.exe "E:\.flights\Open-Game-1\wt\Game\CombatSimulator.uproject"' `$p),
+  (Test-OpensProject '' `$p)
+) -join ','
+"@
+    Check 'env.ps1: an editor opening this checkout''s uproject matches, any case or slash' ("$matcher" -match '^True,True,') "$matcher"
+    Check 'env.ps1: an editor opening another checkout''s uproject, or no command line, does not' ("$matcher" -match ',False,False$') "$matcher"
+    # The package stamp (issue 121): Test-PackageStamp accepts only a clean Shipping build of the commit.
+    $sha40 = 'a' * 40; $other40 = 'b' * 40
+    $stampChecks = foreach ($case in @(
+            @{ Name = 'none' }, @{ Name = 'match'; Stamp = @{ commit = $sha40; dirty = $false; config = 'Shipping' } },
+            @{ Name = 'other'; Stamp = @{ commit = $other40; dirty = $false; config = 'Shipping' } },
+            @{ Name = 'dirty'; Stamp = @{ commit = $sha40; dirty = $true; config = 'Shipping' } },
+            @{ Name = 'devcfg'; Stamp = @{ commit = $sha40; dirty = $false; config = 'Development' } },
+            @{ Name = 'nofields'; Stamp = @{ note = 'x' } })) {
+        $dir = Join-Path $tmp "stamp-$($case.Name)\Windows"
+        if ($case.ContainsKey('Stamp')) { New-Item -ItemType Directory -Force -Path (Split-Path $dir) | Out-Null; $case.Stamp | ConvertTo-Json | Set-Content -LiteralPath "$dir.stamp.json" }
+        $out = & pwsh -NoProfile -Command ". '$envScript'; `$p = Test-PackageStamp '$dir' '$sha40'; if (`$p) { `$p } else { 'OK' }"
+        "$($case.Name)=$out"
+    }
+    $stampText = $stampChecks -join "`n"
+    Check 'Package stamp: a clean Shipping build of the commit is accepted' ($stampText -match '(?m)^match=OK$') $stampText
+    Check 'Package stamp: no stamp, another commit, a dirty tree, a Development build or a stamp without fields is refused' (@('none', 'other', 'dirty', 'devcfg', 'nofields' | Where-Object { $stampText -notmatch "(?m)^$_=(?!OK$)." }).Count -eq 0 -and $stampText -match 'none=.*no stamp' -and $stampText -match 'other=.*bbbbbbbbbb') $stampText
     Check 'Next version bumps the build number' ((Get-NextVersion '0.1.0') -eq '0.1.1')
 
     # Gate 11's start check on a real process (issue 39): no exe, and an exe that exits without a
@@ -239,6 +285,10 @@ try {
     Check 'IDs: App ID 480 is refused' ((Test-SteamIds '480' '481').Count -gt 0)
     Check 'IDs: depot equal to app is refused' ((Test-SteamIds '1234560' '1234560').Count -gt 0)
     Check 'IDs: plausible IDs pass' ((Test-SteamIds '1234560' '1234561').Count -eq 0)
+    # steamcmd writes a quote inside a value as \" (issue 117): an escaped quote and a brace in a
+    # description must not shift the parser's depth.
+    $info = Get-SteamBranchInfo @('"branches"', '{', '"public"', '{', '"description" "say \"hi {\" there"', '"buildid" "4321"', '}', '"development"', '{', '"buildid" "5678"', '}', '}')
+    Check 'Branch parser: an escaped quote and a brace in a description do not hide a buildid' ($info.ContainsKey('public') -and $info['public'].BuildId -eq '4321' -and $info.ContainsKey('development') -and $info['development'].BuildId -eq '5678') ($info | ConvertTo-Json -Depth 3)
     Check 'BuildID parsed from steamcmd output' ((Get-BuildIdFromLog @('noise', 'Successfully finished AppID build (BuildID 4242).')) -eq '4242')
     Check 'No BuildID gives null' ($null -eq (Get-BuildIdFromLog @('noise only')))
     $cl = Join-Path $tmp 'checklist.md'
@@ -265,7 +315,7 @@ try {
     Copy-PackageToStaging -From $build -To $stage -Project 'CombatSimulator' | Out-Null
     $staged = @(Get-ChildItem -LiteralPath $stage -Recurse -File | ForEach-Object { [IO.Path]::GetRelativePath($stage, $_.FullName) })
     Check 'Staging keeps the launcher, Shipping exe, pak and dlls' (($staged -contains 'CombatSimulator.exe') -and ($staged -contains 'CombatSimulator\Binaries\Win64\CombatSimulator-Win64-Shipping.exe') -and ($staged -contains 'CombatSimulator\Content\Paks\CombatSimulator-Windows.pak') -and ($staged -contains 'CombatSimulator\Binaries\Win64\tbb12.dll')) ($staged -join "`n")
-    $leaked = @($staged | Where-Object { $_ -match '\.(pdb|log|sym|dmp)$' -or $_ -match '(^|\\)(Saved|Intermediate)\\' -or $_ -match 'steam_appid\.txt$' -or $_ -match '^Manifest_' -or $_ -eq 'CombatSimulator\Binaries\Win64\CombatSimulator.exe' -or $_ -match 'DebugGame' })
+    $leaked = @($staged | Where-Object { $_ -match '\.(pdb|log|sym|psym|dmp)$' -or $_ -match '(^|\\)(Saved|Intermediate)\\' -or $_ -match 'steam_appid\.txt$' -or $_ -match '^Manifest_' -or $_ -eq 'CombatSimulator\Binaries\Win64\CombatSimulator.exe' -or $_ -match 'DebugGame' })
     Check 'Stale archive files (Development exe, pdb, logs, Saved, Intermediate, steam_appid.txt, symbols) never reach staging' ($leaked.Count -eq 0) ($leaked -join "`n")
     $noShip = Join-Path $tmp 'noship'
     New-Item -ItemType Directory -Force -Path (Join-Path $noShip 'CombatSimulator\Binaries\Win64') | Out-Null
@@ -298,6 +348,12 @@ try {
 
     $r = Invoke-Release @('dev', '-NoGitHub', '-SkipGitGates') @{ UE_ROOT = $ue57 }
     Check 'Gate 4: wrong UE version exits 14' ($r.Code -eq 14) $r.Output
+    # A check that throws is still its gate failing (issue 115): a Build.version that is not JSON.
+    $ueBad = Join-Path $tmp 'uebad'
+    New-Item -ItemType Directory -Force -Path (Join-Path $ueBad 'Engine\Build') | Out-Null
+    Set-Content (Join-Path $ueBad 'Engine\Build\Build.version') 'not json {'
+    $r = Invoke-Release @('dev', '-NoGitHub', '-SkipGitGates') @{ UE_ROOT = $ueBad }
+    Check 'Gate 4: a check that throws (unreadable Build.version) exits 14, not 1' ($r.Code -eq 14 -and $r.Output -match 'Gate 4 failed') $r.Output
 
     $usedLedger = New-TempLedger @("| 0.1.1 | 11111 | $($fx.FirstSha) | 2026-11-20T10:00:00Z | | | | | |")
     $r = Invoke-Release @('dev', '-NoGitHub', '-SkipGitGates', '-LedgerPath', $usedLedger)
@@ -369,6 +425,8 @@ try {
     Check 'dev commits and pushes the ledger row' ($remoteLedger -match '\| 0\.1\.1 \| 98765 \|')
     $bumpSha = (Invoke-Git $fx.Remote log -1 --format=%H 'main~1').Trim()
     Check 'ledger git_sha is the bump commit' ($remoteLedger -match [regex]::Escape($bumpSha))
+    $stampNow = if (Test-Path -LiteralPath $stampPath) { Get-Content -LiteralPath $stampPath -Raw } else { '' }
+    Check 'dev packages after the bump, and the package stamp names the bump commit (issue 121)' ($stampNow -match [regex]::Escape($bumpSha)) $stampNow
     Check 'tree is clean after a dev run' (-not (Invoke-Git $fx.Repo status --porcelain))
 
     # --- Ledger commit or push fails after a real upload ---------------------------------------
@@ -407,8 +465,8 @@ try {
     $depotText = if (Test-Path $depotVdf) { Get-Content $depotVdf -Raw } else { '' }
     Check 'VDF: no {{ placeholders left' ($appText -and $depotText -and $appText -notmatch '\{\{' -and $depotText -notmatch '\{\{')
     Check 'VDF: single backslashes only' ($appText -notmatch '\\\\' -and $depotText -notmatch '\\\\' -and $appText -match [regex]::Escape('"ContentRoot" "' + (Join-Path $fx.Work 'content') + '\"')) $appText
-    $excl = '*.pdb', '*.log', 'steam_appid.txt', 'Saved\*', 'Intermediate\*'
-    Check 'VDF: depot excludes *.pdb, *.log, steam_appid.txt, Saved\*, Intermediate\*' (@($excl | Where-Object { $depotText -notmatch [regex]::Escape("`"FileExclusion`" `"$_`"") }).Count -eq 0) $depotText
+    $excl = '*.pdb', '*.sym', '*.psym', '*.log', 'steam_appid.txt', 'Saved\*', 'Intermediate\*'
+    Check 'VDF: depot excludes *.pdb, *.sym, *.psym, *.log, steam_appid.txt, Saved\*, Intermediate\*' (@($excl | Where-Object { $depotText -notmatch [regex]::Escape("`"FileExclusion`" `"$_`"") }).Count -eq 0) $depotText
     Check 'VDF: IDs come from env, SetLive development, Preview 0' ($appText -match '"AppID" "1234560"' -and $depotText -match '"DepotID" "1234561"' -and $appText -match '"SetLive" "development"' -and $appText -match '"Preview" "0"') $appText  # og-secrets: allow (fake test IDs)
     Check 'dry-run prints the steamcmd line without the account name' ($r.Output -match '\+run_app_build' -and $r.Output -notmatch 'fake_builder') $r.Output
 
@@ -469,7 +527,7 @@ try {
     Invoke-Git $other config user.name 'Release Test' | Out-Null
     Invoke-Git $other config user.email 'release-test@example.com' | Out-Null
     Invoke-Git $other config commit.gpgsign false | Out-Null
-    Set-Content (Join-Path $other 'docs\devlog6-11-22-01-third.md') "# Third devlog`r`n"
+    Set-Content (Join-Path $other 'docs\devlog\2026-11-22-01-third.md') "# Third devlog`r`n"
     Invoke-Git $other add -A | Out-Null
     Invoke-Git $other commit -q -m 'docs: third' | Out-Null
     Invoke-Git $other push -q origin main | Out-Null
@@ -490,6 +548,16 @@ try {
     Check 'test-only switches are refused outside the test harness (exit 40)' ($r.Code -eq 40 -and $r.Output -match 'test-only') $r.Output
     $r = Invoke-Release @('dev', '-CheckCommand', $checkCmd, '-SteamCmd', (Join-Path $tmp 'steamcmd.exe')) -NoDefaults
     Check 'test-only switches are refused with a steamcmd that is not the fake (exit 40)' ($r.Code -eq 40 -and $r.Output -match 'test-only') $r.Output
+    # Issue 116. 'promote 9.9.9' fails fast on its own (exit 1, no build), so a guard that does not
+    # fire cannot run anything against the real repo here.
+    foreach ($sw in 'WorkDir', 'BuildDir') {
+        $r = Invoke-Release @('promote', '9.9.9', "-$sw", (Join-Path $tmp 'elsewhere')) @{ RELEASE_TEST_MODE = $null } -NoDefaults
+        Check "-$sw is refused outside the test harness (exit 40)" ($r.Code -eq 40 -and $r.Output -match "test-only switch\(es\) -$sw") $r.Output
+    }
+    $r = Invoke-Release @('promote', '9.9.9', '-SkipGitGates') -NoDefaults
+    Check 'test-only switches aimed at this repo are refused even with RELEASE_TEST_MODE set (exit 40)' ($r.Code -eq 40 -and $r.Output -match 'aimed at this repo') $r.Output
+    $r = Invoke-Release @('promote', '9.9.9', '-LedgerPath', (Join-Path $tmp 'x.md'), '-RepoDir', $realRoot) -NoDefaults
+    Check '-RepoDir naming this repo is refused too (exit 40)' ($r.Code -eq 40) $r.Output
     $r = Invoke-Release @('promoted', '0.0.1', '-SkipGitGates') @{ CLAUDECODE = '1' }
     Check "CLAUDECODE=1 'promoted' of a version not in the ledger records nothing" ($r.Code -ne 0) $r.Output
     Check 'Refusals made no ledger row and no gh calls' ((Get-LedgerRows $fx.Ledger).Count -eq 0 -and (Get-GhCalls).Count -eq 0)
@@ -611,6 +679,11 @@ try {
     Check 'status: a branch Steam leaves out is reported as such, not a mismatch' ($r.Code -eq 0 -and $r.Output -notmatch 'MISMATCH' -and $r.Output -match 'does not report this branch') $r.Output
     $r = Invoke-Release @('status') @{ FAKE_STEAMCMD_BRANCHES = 'public=98765+nested,development=98765+nested' }
     Check 'status: a nested block ahead of the buildid is read' ($r.Code -eq 0 -and $r.Output -notmatch 'MISMATCH' -and $r.Output -notmatch '\?  \(') $r.Output
+    $r = Invoke-Release @('status') @{ FAKE_STEAMCMD_BRANCHES = 'public=98765+quote,development=98765+quote' }
+    Check 'status: an escaped quote and a brace in a branch description are read (issue 117)' ($r.Code -eq 0 -and $r.Output -notmatch 'MISMATCH' -and $r.Output -notmatch '\?  \(') $r.Output
+    Check 'status: says the Steam env vars are all set' ($r.Output -match 'Steam env vars: all set') $r.Output
+    $r = Invoke-Release @('status') @{ STEAM_DEPOT_WIN = $null; FAKE_STEAMCMD_BRANCHES = 'public=98765,development=98765' }
+    Check 'status: names each missing Steam env var, never a value (issue 119)' ($r.Code -eq 0 -and $r.Output -match 'Steam env vars: missing STEAM_DEPOT_WIN\.' -and $r.Output -notmatch '1234560|fake_builder') $r.Output  # og-secrets: allow (fake test IDs)
     $r = Invoke-Release @('status') @{ FAKE_STEAMCMD_BRANCHES = 'development=98765' }
     Check 'status: the public branch missing is still a mismatch' ($r.Code -eq 0 -and $r.Output -match 'MISMATCH on default') $r.Output
     $statusLog = Join-Path $fx.Root 'status-args.log'
@@ -705,6 +778,10 @@ try {
     $appText = (@(Get-Content (Join-Path $fx.Work 'app_build_run.vdf')) -notmatch '^\s*//') -join "`n"  # the template's comments name "default"
     Check '-Notes cannot add a key to the app VDF: one SetLive, development' ($r.Code -eq 0 -and [regex]::Matches($appText, '"SetLive"').Count -eq 1 -and $appText -match '"SetLive" "development"' -and $appText -notmatch '"default"' -and $appText -match '"Desc" "[^"\r\n]*x SetLive default[^"\r\n]*"') $appText
 
+    $r = Invoke-Release @('dry-run', '-Notes', "line one`nline two`ttabbed")
+    $appText = (@(Get-Content (Join-Path $fx.Work 'app_build_run.vdf')) -notmatch '^\s*//') -join "`n"
+    Check '-Notes line breaks and tabs become spaces in the VDF Desc (issue 118)' ($r.Code -eq 0 -and $appText -match '"Desc" "[^"\r\n]*line one line two tabbed"') $appText
+
     $r = Invoke-Release @('dev') @{ GH_FAIL = '1' }
     $remoteLedger = (Invoke-Git $fx.Remote show 'main:docs/steam/BUILDS.md') -join "`n"
     Check 'a GitHub failure after the upload exits 1, keeps the pushed ledger row and says not to re-run' ($r.Code -eq 1 -and $r.Output -match 'do not re-run the upload' -and $remoteLedger -match '\| 0\.1\.1 \| 98765 \|') $r.Output
@@ -716,6 +793,52 @@ try {
     $liveBefore = Get-DefaultLive
     $r = Invoke-Release @('promoted', '0.1.1', '-NoGitHub')
     Check 'promoted a second time exits 1 and changes nothing' ($r.Code -eq 1 -and $r.Output -match 'already recorded' -and (Get-DefaultLive) -eq $liveBefore) $r.Output
+
+    # --- promoted pushes only its own ledger commit (issue 120) ------------------------------------
+    New-RecordedFixture
+    Invoke-Git $fx.Repo commit -q --allow-empty -m 'wip: local only, never pushed' | Out-Null
+    $remoteBefore = Get-RemoteMain
+    $r = Invoke-Release @('promoted', '0.1.1', '-NoGitHub')
+    Check 'promoted with local commits origin/main lacks exits 13, records and pushes nothing' ($r.Code -eq 13 -and $r.Output -match 'origin/main does not' -and -not (Get-DefaultLive) -and (Get-RemoteMain) -eq $remoteBefore) $r.Output
+    Invoke-Git $fx.Repo reset -q --hard 'HEAD~1' | Out-Null
+
+    $other = Join-Path $fx.Root 'other'
+    & git clone -q $fx.Remote $other 2>&1 | Out-Null
+    Invoke-Git $other config user.name 'Release Test' | Out-Null
+    Invoke-Git $other config user.email 'release-test@example.com' | Out-Null
+    Invoke-Git $other commit -q --allow-empty -m 'docs: someone else' | Out-Null
+    Invoke-Git $other push -q origin main | Out-Null
+    $remoteBefore = Get-RemoteMain
+    $r = Invoke-Release @('promoted', '0.1.1', '-NoGitHub')
+    Check 'promoted behind origin/main exits 13 (pull first) and records nothing' ($r.Code -eq 13 -and $r.Output -match 'Pull first' -and -not (Get-DefaultLive) -and (Get-RemoteMain) -eq $remoteBefore) $r.Output
+    Invoke-Git $fx.Repo pull -q --ff-only origin main | Out-Null
+    $r = Invoke-Release @('promoted', '0.1.1', '-NoGitHub')
+    $pushed = @(Invoke-Git $fx.Remote rev-list "$remoteBefore..main" | Where-Object { $_ })
+    $subject = ((Invoke-Git $fx.Remote log -1 --format=%s main) | Out-String).Trim()
+    Check 'promoted in step with origin/main pushes exactly one commit, its ledger row' ($r.Code -eq 0 -and $pushed.Count -eq 1 -and $subject -eq 'docs: record Steam build 0.1.1 live on default') ($r.Output + "`n" + $subject)
+
+    # --- -SkipPackage reuses a package only when its stamp names the released commit (issue 121) ----
+    New-Fixture | Out-Null
+    $ini = Join-Path $fx.Repo 'Game\Config\DefaultGame.ini'
+    $skipLog = Join-Path $fx.Root 'steamcmd-args-skip.log'
+    Set-Stamp $null
+    $r = Invoke-Release @('dev', '-NoGitHub', '-SkipPackage') @{ FAKE_STEAMCMD_LOG = $skipLog }
+    $headNow = ((Invoke-Git $fx.Repo rev-parse HEAD) | Out-String).Trim()
+    Check 'dev -SkipPackage with no package stamp exits 40 before steamcmd and undoes the bump' ($r.Code -eq 40 -and $r.Output -match 'no stamp' -and -not (Test-Path -LiteralPath $skipLog) -and $headNow -eq $fx.Head -and (Get-Content $ini -Raw) -match 'ProjectVersion=0\.1\.0' -and (Get-LedgerRows $fx.Ledger).Count -eq 0) $r.Output
+    Set-Stamp $fx.Head
+    $r = Invoke-Release @('dev', '-NoGitHub', '-SkipPackage') @{ FAKE_STEAMCMD_LOG = $skipLog }
+    $headNow = ((Invoke-Git $fx.Repo rev-parse HEAD) | Out-String).Trim()
+    Check 'dev -SkipPackage with a package built before the bump exits 40 and records nothing' ($r.Code -eq 40 -and $r.Output -match 'not from' -and -not (Test-Path -LiteralPath $skipLog) -and $headNow -eq $fx.Head -and (Get-LedgerRows $fx.Ledger).Count -eq 0) $r.Output
+    Set-Stamp $fx.Head -Dirty $true
+    $r = Invoke-Release @('upload-only', '-NoGitHub', '-SkipGitGates', '-SkipPackage') @{ FAKE_STEAMCMD_LOG = $skipLog }
+    Check 'upload-only -SkipPackage with a package built from a dirty tree exits 40' ($r.Code -eq 40 -and $r.Output -match 'uncommitted' -and -not (Test-Path -LiteralPath $skipLog)) $r.Output
+    Invoke-Git $fx.Repo checkout -q -- . | Out-Null
+    Set-Stamp $fx.Head
+    $r = Invoke-Release @('dev', '-NoGitHub', '-SkipGitGates', '-SkipPackage')
+    Check 'dev -SkipPackage with a clean Shipping stamp of the released commit uploads (no bump commit here)' ($r.Code -eq 0 -and (Get-Content $fx.Ledger -Raw) -match '\| 0\.1\.1 \| 98765 \|') $r.Output
+    Set-Stamp $null
+    $r = Invoke-Release @('dry-run', '-SkipPackage')
+    Check 'dry-run -SkipPackage without a stamp only warns' ($r.Code -eq 0 -and $r.Output -match '-SkipPackage: .*no stamp') $r.Output
 }
 finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue

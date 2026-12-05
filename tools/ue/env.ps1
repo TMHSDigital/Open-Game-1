@@ -63,6 +63,41 @@ function Get-UeVersion {
     "$($v.MajorVersion).$($v.MinorVersion).$($v.PatchVersion)-$($v.Changelist)"
 }
 
+# The package stamp (issue 121): which commit a package was built from, written by package.ps1 and
+# read by release.ps1 before it reuses a package (-SkipPackage). It sits next to the package folder
+# (<dir>.stamp.json), so staging never copies it and it is never uploaded.
+function Get-PackageStampPath([string]$PackageDir) {
+    [IO.Path]::GetFullPath($PackageDir).TrimEnd('\', '/') + '.stamp.json'
+}
+
+# The commit HEAD and whether the tree has uncommitted changes, taken before packaging starts.
+function Get-SourceState([string]$RepoDir = $RepoRoot) {
+    $commit = (& git -C $RepoDir rev-parse HEAD 2>$null | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or $commit -notmatch '^[0-9a-f]{40}$') { $commit = '' }
+    $dirty = [bool]((& git -C $RepoDir status --porcelain 2>$null | Out-String).Trim())
+    [ordered]@{ commit = $commit; dirty = $dirty }
+}
+
+function Write-PackageStamp([string]$PackageDir, [string]$Config, $SourceState) {
+    [ordered]@{
+        commit = $SourceState.commit; dirty = $SourceState.dirty; config = $Config
+        packaged_utc = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+    } | ConvertTo-Json | Set-Content -LiteralPath (Get-PackageStampPath $PackageDir) -Encoding utf8
+}
+
+# Why the package in $PackageDir is not a clean Shipping build of $Commit, or $null when it is.
+function Test-PackageStamp([string]$PackageDir, [string]$Commit) {
+    $path = Get-PackageStampPath $PackageDir
+    if (-not (Test-Path -LiteralPath $path)) { return "the package has no stamp ($path), so its commit is unknown. Package it again." }
+    try { $s = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json } catch { return "the package stamp $path cannot be read." }
+    $field = { param($n) if ($s -and $s.PSObject.Properties[$n]) { $s.$n } else { $null } }
+    if ("$(& $field 'config')" -ne 'Shipping') { return "the package is a '$(& $field 'config')' build, not Shipping." }
+    if ((& $field 'dirty') -ne $false) { return 'the package was built from a tree with uncommitted changes.' }
+    $built = "$(& $field 'commit')"
+    if ($built -ne $Commit) { return "the package was built from commit $(if ($built) { $built.Substring(0, [Math]::Min(10, $built.Length)) } else { '(unknown)' }), not from $($Commit.Substring(0, [Math]::Min(10, $Commit.Length))) (the commit being released)." }
+    $null
+}
+
 # PNG width and height from the IHDR chunk (big-endian at bytes 16..23), without any image library.
 function Get-PngSize([string]$Path) {
     $b = [IO.File]::ReadAllBytes($Path)
@@ -113,6 +148,15 @@ function Invoke-Native {
     }
 }
 
+# True when a process command line opens this checkout's .uproject. The full path is compared, with
+# case, slash direction and doubled separators normalised, so an editor or test run in another
+# checkout or worktree of the repo does not count (issue 137).
+function Test-OpensProject([string]$CommandLine, [string]$ProjectPath = $Proj) {
+    if (-not $CommandLine -or -not $ProjectPath) { return $false }
+    $norm = { param($s) ($s -replace '[\\/]+', '\').ToLowerInvariant() }
+    (& $norm $CommandLine).Contains((& $norm ([IO.Path]::GetFullPath($ProjectPath))))
+}
+
 # Returns UnrealEditor processes that have this project open. -Headless returns the console
 # variant instead (UnrealEditor-Cmd.exe: test.ps1, commandlets), which locks the module DLLs just
 # the same but has no window to close.
@@ -122,7 +166,7 @@ function Get-ProjectEditorProcess {
     $all = Get-CimInstance Win32_Process -Filter "Name = '$exe'" -ErrorAction SilentlyContinue
     # The leading comma stops PowerShell unrolling an empty array to $null, which would
     # make callers' .Count throw under Set-StrictMode.
-    , @($all | Where-Object { $_.CommandLine -and $_.CommandLine -like "*$ProjectName.uproject*" })
+    , @($all | Where-Object { Test-OpensProject $_.CommandLine })
 }
 
 # Throws if a headless editor has this project open (it would make a build fail with "file in use").

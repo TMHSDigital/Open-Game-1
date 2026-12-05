@@ -8,7 +8,8 @@
 # FAKE_STEAMCMD_BUILDID   BuildID to print (default 98765)
 # FAKE_STEAMCMD_BRANCHES  for +app_info_print: "public=100,development=200" (branch=buildid pairs);
 #                         "development=pwd" a password-protected branch with no buildid shown,
-#                         "development=200+nested" a nested block ahead of the buildid
+#                         "development=200+nested" a nested block ahead of the buildid,
+#                         "public=100+quote" a description with \" and a brace ahead of the buildid
 # FAKE_STEAMCMD_INFO      for +app_info_print: 'fail' (error, exit 5) or 'nobranches' (no branches block)
 # FAKE_STEAMCMD_LOG       if set, each invocation's arguments are appended to this file
 
@@ -45,6 +46,11 @@ if ($args -contains '+app_info_print') {
             Write-Output "`t`t`t`t{"
             Write-Output "`t`t`t`t`t`"buildid`"`t`t`"1`""
             Write-Output "`t`t`t`t}"
+        }
+        elseif ($build.EndsWith('+quote')) {
+            # A description with an escaped quote and a brace, as steamcmd prints it, ahead of the buildid.
+            Write-Output "`t`t`t`t`"description`"`t`t`"say \`"hi {\`" there`""
+            Write-Output "`t`t`t`t`"buildid`"`t`t`"$($build -replace '\+quote$', '')`""
         }
         elseif ($build.EndsWith('+nested')) {
             # A nested block ahead of the buildid.

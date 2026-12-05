@@ -19,8 +19,8 @@ pwsh tools/steam/test-release.ps1          # tests the script with a fake build,
 
 What `dev` does, in order:
 1. **Gates 1 to 10** (exit `10 + n` on the first failure): on `main`, clean tree, HEAD pushed, UE 5.8.x, next version not in `docs/steam/BUILDS.md`, tests, secret scan, asset and decision checks, Steam env vars, staging recreated.
-2. **Bump** `ProjectVersion` (`0.<milestone>.<build>`) in `Game/Config/DefaultGame.ini` and commit it locally. The commit is pushed with the ledger row once Steam has the build, and undone if the commit itself fails or if packaging, staging, gate 11 or steamcmd fails first.
-3. **Package** with `tools/ue/package.ps1 -Config Shipping` (skip with `-SkipPackage`).
+2. **Bump** `ProjectVersion` (`0.<milestone>.<build>`) in `Game/Config/DefaultGame.ini` and commit it locally. The commit is pushed with the ledger row once Steam has the build, and undone if the commit itself fails or if packaging, staging, gate 11 or steamcmd fails first. One exception: when steamcmd printed a BuildID and then failed (for example the build uploaded but could not be set live), the build may exist on Steam, so the bump commit is kept and pushed, with no ledger row.
+3. **Package** with `tools/ue/package.ps1 -Config Shipping`, which writes `<package dir>.stamp.json` next to the package (commit, dirty tree, config; never staged or uploaded). `-SkipPackage` reuses the last package only when that stamp names a clean Shipping build of the commit being released; otherwise `dev` and `upload-only` exit 40 and undo the bump. Since the bump is a new commit, `dev` in practice always packages.
 4. **Stage** the Shipping package into `_scratch/steam/content`, dropping symbols, logs, `Saved`, `Intermediate`, `steam_appid.txt`, `Manifest_*.txt` and any stale non-Shipping exe left in the archive folder.
    **Gate 11** (exit 21): start the staged Shipping exe once with `-CSSmokeTest=<file>`. `UCSStartupCheck` checks the player's character (mesh, physics asset, animation, tuning, mapping context, pause action), writes PASS or FAIL and quits. On a failure the bump is undone and nothing is uploaded.
 5. **Render** `steam/templates/*.vdf` into `_scratch/steam/` with IDs from env vars, single backslashes, `SetLive` and `Preview`.
@@ -36,7 +36,7 @@ What `dev` does, in order:
 ## Branches
 
 - Every `dev` upload goes live on the password-protected `development` branch. `upload-only` sets nothing live.
-- The script accepts only `-Branch development` (trimmed) and refuses anything else with exit 40: `default` or `public` in any case, other branch names such as `qa`, and malformed names. Promotion to `default` is by hand in Steamworks; `release.ps1 promote` drafts the steps and `promoted` records them.
+- The script accepts only `-Branch development` (trimmed) and refuses anything else with exit 40: `default` or `public` in any case, other branch names such as `qa`, and malformed names. Promotion to `default` is by hand in Steamworks; `release.ps1 promote` drafts the steps and `promoted` records them. `promoted` runs only on `main` (else exit 11) with local `main` exactly at `origin/main` (else exit 13), so its push carries nothing but its ledger commit.
 - A branch name that does not exist in Steamworks makes the set-live step fail after the upload: the script exits 30 and points at setup checklist step 7.
 
 ## CI (later)
