@@ -20,6 +20,12 @@ namespace
 		return Out;
 	}
 
+	FCSStrikeMoveData AsWeapon(FCSStrikeMoveData Row)
+	{
+		Row.bWeapon = true;
+		return Row;
+	}
+
 	FCSStrikeMoveData WithClip(FCSStrikeMoveData Row, const TCHAR* Name, float ActiveStart, float ActiveEnd)
 	{
 		Row.Clip = FSoftObjectPath(FString::Printf(TEXT("/Game/Characters/Base/Strikes/%s.%s"), Name, Name));
@@ -47,6 +53,12 @@ TArray<FCSStrikeMoveData> FCSStrikeMoveData::Defaults()
 			TEXT("A_Strike_HookRear"), 0.1667f, 0.2667f),
 		WithClip(Row(ECSStrikeMove::Kick,      true,  true,  false, 1.8f,  1.6f,  1.6f,   1.45f, 0.9f,  2.2f,  24.f),
 			TEXT("A_Strike_FrontKick"), 0.3f, 0.4333f),
+		// Weapon swings (decision 0029), times the held weapon's scales: heavier and longer than a
+		// straight, landing anywhere on their arc in front.
+		AsWeapon(WithClip(Row(ECSStrikeMove::WeaponForehand, true, false, false, 1.0f, 1.0f, 1.1f, 1.3f, 1.3f, 1.6f, 14.f),
+			TEXT("A_Strike_WeaponForehand"), 0.0667f, 0.3333f)),
+		AsWeapon(WithClip(Row(ECSStrikeMove::WeaponBackhand, true, false, false, 0.8f, 1.0f, 1.0f, 1.25f, 1.2f, 1.4f, 12.f),
+			TEXT("A_Strike_WeaponBackhand"), 0.0667f, 0.3333f)),
 	};
 }
 
@@ -59,6 +71,8 @@ FString FCSStrikeMoveData::Describe(ECSStrikeMove Move)
 	case ECSStrikeMove::HookLeft: return TEXT("left hook");
 	case ECSStrikeMove::HookRight: return TEXT("right hook");
 	case ECSStrikeMove::Kick: return TEXT("kick");
+	case ECSStrikeMove::WeaponForehand: return TEXT("forehand swing");
+	case ECSStrikeMove::WeaponBackhand: return TEXT("backhand swing");
 	default: return TEXT("strike");
 	}
 }

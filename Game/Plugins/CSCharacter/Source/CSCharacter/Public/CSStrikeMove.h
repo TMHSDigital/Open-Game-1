@@ -17,6 +17,10 @@ enum class ECSStrikeMove : uint8
 	HookRight,
 	/** Rear (right) leg, a front kick to the body: slow and heavy. */
 	Kick,
+	/** A held weapon swung level from the right side across the front (decision 0029). */
+	WeaponForehand,
+	/** A held weapon swung back from the left side: the forehand's follow-up. */
+	WeaponBackhand,
 };
 
 /**
@@ -43,6 +47,13 @@ struct CSCHARACTER_API FCSStrikeMoveData
 	/** A hook: the fist comes around from the side instead of straight out. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CS|Strike")
 	bool bHook = false;
+
+	/**
+	 * A weapon swing (decision 0029): thrown only with a weapon in hand; the weapon's striking part is
+	 * swept instead of the fist, and the weapon's scales multiply speed, weight and cost.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CS|Strike")
+	bool bWeapon = false;
 
 	/** Times PunchWindupSeconds, PunchStrikeSeconds, PunchRecoverSeconds. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CS|Strike")
@@ -81,6 +92,6 @@ struct CSCHARACTER_API FCSStrikeMoveData
 	/** The rows every character starts with, one per move, in ECSStrikeMove order. */
 	static TArray<FCSStrikeMoveData> Defaults();
 
-	/** "jab", "straight", "left hook", "right hook", "kick". */
+	/** "jab", "straight", "left hook", "right hook", "kick", "forehand swing", "backhand swing". */
 	static FString Describe(ECSStrikeMove Move);
 };

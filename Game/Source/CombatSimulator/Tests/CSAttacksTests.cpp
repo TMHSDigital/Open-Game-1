@@ -74,7 +74,7 @@ bool FCSAttacksRulesTest::RunTest(const FString& Parameters)
 {
 	// The moves, read against the straight.
 	const TArray<FCSStrikeMoveData> Moves = FCSStrikeMoveData::Defaults();
-	TestEqual(TEXT("One row per move"), Moves.Num(), 5);
+	TestEqual(TEXT("One row per move (five bare-handed, two weapon swings)"), Moves.Num(), 7);
 	for (int32 Index = 0; Index < Moves.Num(); ++Index)
 	{
 		TestEqual(FString::Printf(TEXT("Row %d is its move"), Index), int32(Moves[Index].Move), Index);
@@ -158,7 +158,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSAttacksEveryMoveHasAClipTest, "CombatSimulat
 bool FCSAttacksEveryMoveHasAClipTest::RunTest(const FString& Parameters)
 {
 	const TArray<FCSStrikeMoveData> Rows = FCSStrikeMoveData::Defaults();
-	TestEqual(TEXT("One row per move"), Rows.Num(), int32(ECSStrikeMove::Kick) + 1);
+	TestEqual(TEXT("One row per move"), Rows.Num(), int32(ECSStrikeMove::WeaponBackhand) + 1);
 	for (const FCSStrikeMoveData& Row : Rows)
 	{
 		const FString Name = FCSStrikeMoveData::Describe(Row.Move);

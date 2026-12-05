@@ -1,4 +1,6 @@
 #include "CSStrikeComponent.h"
+#include "CSWeapon.h"
+#include "CSWeaponComponent.h"
 
 #include "CSCharacter.h"
 #include "CSCharacterLog.h"
@@ -71,13 +73,15 @@ float UCSStrikeComponent::MoveReach() const
 float UCSStrikeComponent::MoveSpeed() const
 {
 	const UCSMovementTuning& T = GetTuning();
-	return T.PunchSpeed * MoveRow.SpeedScale * (bTired ? FMath::Clamp(T.TiredStrikeScale, 0.1f, 1.f) : 1.f);
+	const float Weapon = MoveRow.bWeapon && SwingWeapon.IsValid() ? SwingWeapon->GetData().SpeedScale : 1.f;
+	return T.PunchSpeed * MoveRow.SpeedScale * Weapon * (bTired ? FMath::Clamp(T.TiredStrikeScale, 0.1f, 1.f) : 1.f);
 }
 
 float UCSStrikeComponent::MoveMass() const
 {
 	const UCSMovementTuning& T = GetTuning();
-	return T.PunchMass * MoveRow.MassScale * (bTired ? FMath::Clamp(T.TiredStrikeScale, 0.1f, 1.f) : 1.f);
+	const float Weapon = MoveRow.bWeapon && SwingWeapon.IsValid() ? SwingWeapon->GetData().EffectiveMassScale : 1.f;
+	return T.PunchMass * MoveRow.MassScale * Weapon * (bTired ? FMath::Clamp(T.TiredStrikeScale, 0.1f, 1.f) : 1.f);
 }
 
 ACSCharacter* UCSStrikeComponent::GetCharacter() const
@@ -135,8 +139,16 @@ float UCSStrikeComponent::GetWindupSeconds() const
 
 bool UCSStrikeComponent::StartPunch()
 {
-	// A one-two: a straight right after a jab, else a jab.
 	const UWorld* World = GetWorld();
+	// Holding a weapon (decision 0029): a forehand, and the backhand right after a forehand.
+	const ACSCharacter* Character = GetCharacter();
+	if (Character && Character->GetWeapons() && Character->GetWeapons()->GetHeldWeapon())
+	{
+		const bool bAfterForehand = StrikeCount > 0 && MoveRow.Move == ECSStrikeMove::WeaponForehand && World
+			&& (Phase == ECSStrikePhase::Recover || World->GetTimeSeconds() - LastEndTime <= ComboSeconds);
+		return StartMove(bAfterForehand ? ECSStrikeMove::WeaponBackhand : ECSStrikeMove::WeaponForehand);
+	}
+	// A one-two: a straight right after a jab, else a jab.
 	const bool bAfterJab = StrikeCount > 0 && MoveRow.Move == ECSStrikeMove::Jab && World
 		&& (Phase == ECSStrikePhase::Recover || World->GetTimeSeconds() - LastEndTime <= ComboSeconds);
 	return StartMove(bAfterJab ? ECSStrikeMove::Straight : ECSStrikeMove::Jab);
@@ -206,11 +218,20 @@ bool UCSStrikeComponent::StartMove(ECSStrikeMove Move)
 		return false;
 	}
 	ACSCharacter* Character = GetCharacter();
+	// A weapon move needs a weapon in hand.
+	ACSWeapon* Held = Character && Character->GetWeapons() ? Character->GetWeapons()->GetHeldWeapon() : nullptr;
+	if (GetMoveData(Move).bWeapon && !Held)
+	{
+		return false;
+	}
 	MoveRow = GetMoveData(Move);
+	SwingWeapon = MoveRow.bWeapon ? Held : nullptr;
+	bHasLastStrikePoints = false;
 	bRightHand = MoveRow.bRightSide;
 	// Thrown either way; without enough stamina it is thrown tired.
 	UCSStaminaComponent* Stamina = Character ? Character->GetStamina() : nullptr;
-	bTired = Stamina && !Stamina->Spend(MoveRow.StaminaCost);
+	const float Cost = MoveRow.StaminaCost * (SwingWeapon.IsValid() ? SwingWeapon->GetData().StaminaScale : 1.f);
+	bTired = Stamina && !Stamina->Spend(Cost);
 	Clip = bUseClips && MoveRow.Clip.IsValid() ? Cast<UAnimSequenceBase>(MoveRow.Clip.TryLoad()) : nullptr;
 	if (bUseClips && !Clip)
 	{
@@ -882,9 +903,48 @@ void UCSStrikeComponent::Sweep()
 	Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(CSStrikeSweep), false, Character);
 	TArray<FHitResult> Hits;
-	// A sweep of no length finds nothing in some cases; a hair's length finds what the fist is in.
-	const FVector To = From.Equals(Hand, 0.01f) ? Hand + StrikeAim * 0.1f : Hand;
-	World->SweepMultiByObjectType(Hits, From, To, FQuat::Identity, Objects, FCollisionShape::MakeSphere(Radius), Params);
+	// Where each hit's sweep started (the fist's last place, or a point of the weapon's).
+	TArray<FVector> HitFrom;
+	ACSWeapon* Weapon = MoveRow.bWeapon ? SwingWeapon.Get() : nullptr;
+	if (Weapon)
+	{
+		// A weapon swing (decision 0029): the weapon from just past the hand to its tip, as spheres at
+		// three points, each swept from where it was last frame. All of it, not only the head: close
+		// in, the shaft is what meets the body. The weapon itself has no collision while held.
+		FVector Start, End;
+		Weapon->GetStrikeSegment(Start, End);
+		const FVector Grip = Weapon->GetActorLocation();
+		const FVector Along = (End - Grip).GetSafeNormal();
+		const FVector Near = Grip + Along * FMath::Min(ShaftStartCm, float(FVector::Dist(Grip, End)));
+		const FVector Points[3] = {Near, (Near + End) * 0.5f, End};
+		const float WeaponRadius = Weapon->GetData().StrikeRadius;
+		const float Reach = (MoveSpeed() * 3.f + float(Character->GetVelocity().Size())) * DeltaTime + WeaponRadius + 60.f;
+		if (bHasLastStrikePoints && FVector::Dist(LastStrikePoints[2], End) > Reach)
+		{
+			bHasLastStrikePoints = false;
+		}
+		for (int32 i = 0; i < 3; ++i)
+		{
+			const FVector PointFrom = bHasLastStrikePoints ? LastStrikePoints[i] : Points[i];
+			const FVector PointTo = PointFrom.Equals(Points[i], 0.01f) ? Points[i] + StrikeAim * 0.1f : Points[i];
+			TArray<FHitResult> Found;
+			World->SweepMultiByObjectType(Found, PointFrom, PointTo, FQuat::Identity, Objects, FCollisionShape::MakeSphere(WeaponRadius), Params);
+			for (const FHitResult& H : Found)
+			{
+				Hits.Add(H);
+				HitFrom.Add(PointFrom);
+			}
+			LastStrikePoints[i] = Points[i];
+		}
+		bHasLastStrikePoints = true;
+	}
+	else
+	{
+		// A sweep of no length finds nothing in some cases; a hair's length finds what the fist is in.
+		const FVector To = From.Equals(Hand, 0.01f) ? Hand + StrikeAim * 0.1f : Hand;
+		World->SweepMultiByObjectType(Hits, From, To, FQuat::Identity, Objects, FCollisionShape::MakeSphere(Radius), Params);
+		HitFrom.Init(From, Hits.Num());
+	}
 
 	// What arrives: the weight behind the fist at the fastest the fist has been, along the aim. Held
 	// between half the driven speed and the most the drive can give, so one odd frame (a hitch, a
@@ -893,15 +953,16 @@ void UCSStrikeComponent::Sweep()
 	// speed is part of the move, not of how fast the authored hand happens to travel in a frame.
 	const FVector Velocity = Clip ? StrikeAim * MoveSpeed()
 		: StrikeAim * FMath::Clamp(PeakSpeed, MoveSpeed() * 0.5f, MoveSpeed() + T.PunchLean);
-	for (const FHitResult& Hit : Hits)
+	for (int32 HitIndex = 0; HitIndex < Hits.Num(); ++HitIndex)
 	{
+		const FHitResult& Hit = Hits[HitIndex];
 		AActor* Other = Hit.GetActor();
 		UPrimitiveComponent* Component = Hit.GetComponent();
-		if (!Other || !Component || Other->GetOwner() == Character || HitActors.Contains(Other))
+		if (!Other || !Component || Other == Weapon || Other->GetOwner() == Character || HitActors.Contains(Other))
 		{
 			continue;
 		}
-		const FVector Point = Hit.bStartPenetrating ? From : FVector(Hit.ImpactPoint);
+		const FVector Point = Hit.bStartPenetrating ? HitFrom[HitIndex] : FVector(Hit.ImpactPoint);
 		if (ACSCharacter* Victim = Cast<ACSCharacter>(Other))
 		{
 			if (bLanded || bBlocked || !IsFoe(*Victim))

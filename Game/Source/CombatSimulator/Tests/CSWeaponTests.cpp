@@ -13,7 +13,11 @@
 #include "../Run/CSRunStore.h"
 #include "CSPhysicsBodyComponent.h"
 #include "CSPlayTestRig.h"
+#include "CSGuardComponent.h"
+#include "CSMovementTuning.h"
+#include "CSStaminaComponent.h"
 #include "CSStrikeComponent.h"
+#include "CSStrikeMove.h"
 #include "CSWeapon.h"
 #include "CSWeaponComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -286,6 +290,240 @@ bool FCSWeaponsHoldingTest::RunTest(const FString& Parameters)
 			}
 			TestEqual(TEXT("After a reset nobody holds a weapon"), CountWeapons(World, true), 0);
 			TestEqual(TEXT("And the spawned weapons are gone"), CountWeapons(World, false), 0);
+			return true;
+		}
+		default:
+			return true;
+		}
+	}));
+	EndPlay();
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([]() { UCSRunStore::bUseFile = true; return true; }));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSWeaponsMovesTableTest, "CombatSimulator.CS.Weapons.MovesNeedAWeapon", CSWeaponTests::TestFlags)
+bool FCSWeaponsMovesTableTest::RunTest(const FString& Parameters)
+{
+	const TArray<FCSStrikeMoveData> Rows = FCSStrikeMoveData::Defaults();
+	for (const ECSStrikeMove Move : {ECSStrikeMove::WeaponForehand, ECSStrikeMove::WeaponBackhand})
+	{
+		const FCSStrikeMoveData& Row = Rows[int32(Move)];
+		TestEqual(TEXT("Rows are in move order"), Row.Move, Move);
+		TestTrue(FString::Printf(TEXT("The %s is a weapon move"), *FCSStrikeMoveData::Describe(Move)), Row.bWeapon);
+		TestTrue(TEXT("Swung with the right hand"), Row.bRightSide);
+		TestFalse(TEXT("Not a kick"), Row.bLeg);
+	}
+	TestEqual(TEXT("forehand swing"), FCSStrikeMoveData::Describe(ECSStrikeMove::WeaponForehand), FString(TEXT("forehand swing")));
+	TestEqual(TEXT("backhand swing"), FCSStrikeMoveData::Describe(ECSStrikeMove::WeaponBackhand), FString(TEXT("backhand swing")));
+	for (int32 i = 0; i <= int32(ECSStrikeMove::Kick); ++i)
+	{
+		TestFalse(TEXT("The bare-handed moves are not weapon moves"), Rows[i].bWeapon);
+	}
+	// The forehand hits harder and reaches further than the straight.
+	TestTrue(TEXT("Forehand heavier than the straight"), Rows[int32(ECSStrikeMove::WeaponForehand)].MassScale > Rows[int32(ECSStrikeMove::Straight)].MassScale);
+	TestTrue(TEXT("Forehand reaches further than the straight"), Rows[int32(ECSStrikeMove::WeaponForehand)].ReachScale > Rows[int32(ECSStrikeMove::Straight)].ReachScale);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSWeaponsSwingingTest, "CombatSimulator.CS.Weapons.Swinging", CSWeaponTests::TestFlags)
+bool FCSWeaponsSwingingTest::RunTest(const FString& Parameters)
+{
+	using namespace CSWeaponTests;
+	UCSRunStore::bUseFile = false;
+	StartPlay(this, PlaneMap, 1.5f);
+	TSharedRef<FStage> S = MakeShared<FStage>();
+	S->StageStart = FPlatformTime::Seconds();
+	TSharedRef<float> StraightStamina = MakeShared<float>(0.f);
+	TSharedRef<float> StraightChange = MakeShared<float>(0.f);
+
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, S, StraightStamina, StraightChange]()
+	{
+		UWorld* World = PlayWorld();
+		ACSGameMode* Mode = World ? Cast<ACSGameMode>(World->GetAuthGameMode()) : nullptr;
+		UCSRunDirector* Director = Mode ? Mode->GetRunDirector() : nullptr;
+		if (!Director || S->Waited() > 30.0)
+		{
+			AddError(FString::Printf(TEXT("Stage %d did not finish"), S->Stage));
+			return true;
+		}
+		FCSPlaytestContext C;
+		C.World = World;
+		C.Mode = Mode;
+		C.Controller = World->GetFirstPlayerController();
+		ACSCharacter* Player = C.Player();
+		ACSTargetDummy* Dummy = C.Dummy();
+		UCSStrikeComponent* Strike = Player ? Player->GetStrike() : nullptr;
+		UCSWeaponComponent* Weapons = Player ? Player->GetWeapons() : nullptr;
+		const bool bIdle = Strike && Strike->GetPhase() == ECSStrikePhase::None;
+		switch (S->Stage)
+		{
+		case 0:
+		{
+			if (!Weapons)
+			{
+				return false;
+			}
+			FCSRunSetup Setup;
+			Setup.SetValue(TEXT("Dummies"), 1.f);
+			Setup.SetValue(TEXT("Distance"), 300.f);
+			Setup.SetValue(TEXT("TimeLimit"), 0.f);
+			FString Reason;
+			TestTrue(TEXT("The run starts"), Director->StartRun(Setup, Reason));
+			S->Next();
+			return false;
+		}
+		case 1:
+		{
+			if (Mode->IsResetPending() || !Dummy || !Weapons || S->Waited() < 1.0)
+			{
+				return false;
+			}
+			TestFalse(TEXT("No forehand without a weapon"), Strike->StartMove(ECSStrikeMove::WeaponForehand));
+			// The straight on a standing dummy, for comparison.
+			C.PlaceAtDummy(80.f, 0.f);
+			Player->GetStamina()->Refill();
+			S->Next();
+			return false;
+		}
+		case 2:
+		{
+			if (S->Waited() < 0.6)
+			{
+				return false;
+			}
+			const float Before = Player->GetStamina()->GetCurrent();
+			TestTrue(TEXT("A straight starts"), Player->StrikeWith(ECSStrikeMove::Straight));
+			*StraightStamina = Before - Player->GetStamina()->GetCurrent();
+			S->Next();
+			return false;
+		}
+		case 3:
+		{
+			if (!bIdle)
+			{
+				return false;
+			}
+			TestTrue(TEXT("The straight landed"), Strike->HasLanded());
+			*StraightChange = Dummy->GetPhysicsBody()->GetLastContact().VelocityChange;
+			Mode->ResetPlayground();
+			S->Next();
+			return false;
+		}
+		case 4:
+		{
+			if (Mode->IsResetPending() || !Dummy || !Player || S->Waited() < 1.0)
+			{
+				return false;
+			}
+			// Armed: the attack key swings.
+			S->A = SpawnAt(*Player, Pipe(), 0.f, 30.f);
+			TestTrue(TEXT("Given the pipe"), Weapons->Give(S->A.Get(), true));
+			C.PlaceAtDummy(80.f, 0.f);
+			Player->GetStamina()->Refill();
+			S->Next();
+			return false;
+		}
+		case 5:
+		{
+			if (S->Waited() < 0.6)
+			{
+				return false;
+			}
+			const float Before = Player->GetStamina()->GetCurrent();
+			TestTrue(TEXT("The attack key starts a strike"), Player->Attack());
+			TestEqual(TEXT("Armed, the attack is a forehand"), Strike->GetMove(), ECSStrikeMove::WeaponForehand);
+			TestTrue(TEXT("The forehand plays its clip"), Strike->IsPlayingClip());
+			const UCSMovementTuning& T = Player->GetActiveTuning();
+			const FCSWeaponData& P = Pipe();
+			const FCSStrikeMoveData& Row = Strike->GetMoveData(ECSStrikeMove::WeaponForehand);
+			TestEqual(TEXT("The forehand costs its stamina times the pipe's"), Before - Player->GetStamina()->GetCurrent(),
+				Row.StaminaCost * P.StaminaScale, 0.5f);
+			TestEqual(TEXT("Its hit mass is the move's times the pipe's"), Strike->GetStrikeMass(), T.PunchMass * Row.MassScale * P.EffectiveMassScale, 0.01f);
+			TestEqual(TEXT("Its hit speed is the move's times the pipe's"), Strike->GetStrikeSpeed(), T.PunchSpeed * Row.SpeedScale * P.SpeedScale, 0.01f);
+			S->Next();
+			return false;
+		}
+		case 6:
+		{
+			if (!bIdle)
+			{
+				return false;
+			}
+			TestTrue(TEXT("The forehand landed"), Strike->HasLanded());
+			TestTrue(FString::Printf(TEXT("The forehand hit harder than the straight (%.0f against %.0f)"),
+				Dummy->GetPhysicsBody()->GetLastContact().VelocityChange, *StraightChange),
+				Dummy->GetPhysicsBody()->GetLastContact().VelocityChange > *StraightChange);
+			TestTrue(TEXT("Pressed again: a strike"), Player->Attack());
+			TestEqual(TEXT("Right after a forehand, the backhand"), Strike->GetMove(), ECSStrikeMove::WeaponBackhand);
+			S->Next();
+			return false;
+		}
+		case 7:
+		{
+			if (!bIdle)
+			{
+				return false;
+			}
+			TestTrue(TEXT("Put away"), Weapons->ToggleDraw());
+			S->Next();
+			return false;
+		}
+		case 8:
+		{
+			if (S->Waited() < 1.5)
+			{
+				return false;
+			}
+			TestTrue(TEXT("Put away, the attack key"), Player->Attack());
+			TestEqual(TEXT("Put away, the attack is a jab"), Strike->GetMove(), ECSStrikeMove::Jab);
+			S->Next();
+			return false;
+		}
+		case 9:
+		{
+			if (!bIdle)
+			{
+				return false;
+			}
+			// On a guard: the dummy holds a high guard; a forehand at chest height is blocked and costs
+			// the dummy more stamina than a straight's block.
+			Mode->ResetPlayground();
+			S->Next();
+			return false;
+		}
+		case 10:
+		{
+			if (Mode->IsResetPending() || !Dummy || !Player || S->Waited() < 1.0)
+			{
+				return false;
+			}
+			S->A = SpawnAt(*Player, Pipe(), 0.f, 30.f);
+			Weapons->Give(S->A.Get(), true);
+			Dummy->GetGuard()->SetBlockHeld(true);
+			Dummy->GetStamina()->Refill();
+			C.PlaceAtDummy(80.f, 0.f);
+			S->Next();
+			return false;
+		}
+		case 11:
+		{
+			if (S->Waited() < 0.8)
+			{
+				return false;
+			}
+			*StraightStamina = Dummy->GetStamina()->GetCurrent();
+			TestTrue(TEXT("A forehand into the guard"), Player->Attack());
+			S->Next();
+			return false;
+		}
+		case 12:
+		{
+			if (!bIdle)
+			{
+				return false;
+			}
+			TestTrue(TEXT("The forehand was taken on the guard"), Strike->WasBlocked());
+			TestTrue(TEXT("Blocking it cost the dummy stamina"), Dummy->GetStamina()->GetCurrent() < *StraightStamina);
 			return true;
 		}
 		default:

@@ -484,7 +484,9 @@ bool ACSCharacter::AttackPressed(bool bBuffer)
 	const FVector Wanted = GetCharacterMovement() ? GetCharacterMovement()->GetCurrentAcceleration().GetSafeNormal2D() : FVector::ZeroVector;
 	const float Sideways = float(FVector::DotProduct(Wanted, GetActorRightVector().GetSafeNormal2D()));
 	ECSStrikeMove Hook = ECSStrikeMove::HookRight;
-	if (PickHook(bCombatStance && !Wanted.IsNearlyZero(), Sideways, Hook))
+	// Holding a weapon, the press is always a swing (StartPunch picks forehand or backhand).
+	const bool bArmed = Weapons && Weapons->GetHeldWeapon();
+	if (!bArmed && PickHook(bCombatStance && !Wanted.IsNearlyZero(), Sideways, Hook))
 	{
 		return StrikePressed(Hook, bBuffer);
 	}

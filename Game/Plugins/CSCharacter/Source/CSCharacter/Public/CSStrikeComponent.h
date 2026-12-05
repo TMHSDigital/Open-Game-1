@@ -11,6 +11,7 @@ class UCSMovementTuning;
 class USkeletalMeshComponent;
 class UAnimMontage;
 class UAnimSequenceBase;
+class ACSWeapon;
 
 /** Where a strike is. */
 UENUM(BlueprintType)
@@ -126,6 +127,15 @@ public:
 
 	/** The row a move uses. */
 	const FCSStrikeMoveData& GetMoveData(ECSStrikeMove Move) const;
+
+	/** The weight a hit of the strike under way (or the last one) lands with: PunchMass times the move's and the weapon's scales, less tired. */
+	float GetStrikeMass() const { return MoveMass(); }
+
+	/** The speed a hit of the strike under way (or the last one) lands at, cm/s. */
+	float GetStrikeSpeed() const { return MoveSpeed(); }
+
+	/** The weapon the swing under way (or the last one) was thrown with; null for a bare-handed strike. */
+	ACSWeapon* GetSwingWeapon() const { return SwingWeapon.Get(); }
 
 	/** The strike under way, or the last one, was thrown without enough stamina. */
 	bool WasTired() const { return bTired; }
@@ -456,4 +466,12 @@ private:
 	void SetClipRate(float Rate);
 	/** Shows the clip on the upper body by Weight (0: the simulation). */
 	void SetAnimationOverride(float Weight);
+
+	/** How far from the grip a swung weapon starts to be swept, cm: past the fist. */
+	static constexpr float ShaftStartCm = 10.f;
+
+	/** The weapon a weapon move is swung with (decision 0029), and where its striking part was last frame. */
+	TWeakObjectPtr<ACSWeapon> SwingWeapon;
+	FVector LastStrikePoints[3];
+	bool bHasLastStrikePoints = false;
 };

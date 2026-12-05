@@ -198,6 +198,7 @@ def _wrap(deg):
     return (deg + 180.0) % 360.0 - 180.0
 
 
+SWING_LAG = 3       # frames a swing's hit window runs past the hand's peak
 SWING_RISE = 0.35    # how far a swung weapon points up from level, as a share of its outward direction
 SWING_HOLD = V(-0.5, 0.2, 1.0)  # where the weapon points in the guard: up, a little back and to the right
 
@@ -309,8 +310,10 @@ def mocap(name):
     if swing:
         aim_swing(keys, hand, backhand=name == "swing_back", fade_from=fade_from)
     if swing:
-        # A swing can land anywhere on its arc in front: from when the weapon starts across to the peak.
-        active = (int(math.ceil(meta["start"])) + 1, int(round(peak)))
+        # A swing can land anywhere on its arc in front: from when the weapon starts across until
+        # SWING_LAG frames past the hand's peak (the weapon's head trails the hand and crosses the
+        # middle after it).
+        active = (int(math.ceil(meta["start"])) + 1, min(int(round(peak)) + SWING_LAG, meta["frames"] - 2))
     else:
         active = (max(0, int(math.floor(meta["start"] + (peak - meta["start"]) * 0.5))), int(round(peak)))
     return keys, active
