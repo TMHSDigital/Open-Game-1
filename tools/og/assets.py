@@ -147,9 +147,14 @@ def render_credits(rows: list[dict]) -> str:
         return "\n".join(out)
     groups: dict[str, list[dict]] = {}
     for r in rows:
-        groups.setdefault(normalize_license(r["license"]) or "UNSPECIFIED", []).append(r)
+        # Grouped case-insensitively (normalize_license), headed by the id in its own case:
+        # an SPDX id such as LicenseRef-CMU-Mocap is published as written, not upper-cased.
+        key = normalize_license(r["license"]) or "UNSPECIFIED"
+        groups.setdefault(key, []).append(r)
+    headings = {key: (re.sub(r"\s+", "-", (members[0]["license"] or "").strip()) or key)
+                for key, members in groups.items()}
     for lic in sorted(groups):
-        out += [f"## {lic}", ""]
+        out += [f"## {headings[lic]}", ""]
         for r in sorted(groups[lic], key=lambda r: r["id"]):
             line = (r["credit"] or "").strip() or r["name"]
             out.append(f"- {line} ({r['source_url']})" if r["source_url"] else f"- {line}")
