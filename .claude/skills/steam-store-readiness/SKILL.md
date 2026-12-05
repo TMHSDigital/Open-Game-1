@@ -11,7 +11,7 @@ Adapted from the Steam-Cursor-Plugin `steam-store-readiness` skill. This repo ha
 
 1. Run `pwsh tools/steam/release.ps1 status` and read the open items from `docs/steam/SETUP-CHECKLIST.md` and the last ledger rows.
 2. Verify what can be verified from the repo:
-   - Steam env vars: do not read `.env`. Run `pwsh tools/steam/release.ps1 dry-run -SkipPackage` and read gate 9: it names missing variables without printing values.
+   - Steam env vars: do not read `.env`. The `status` output from step 1 has a `Steam env vars:` line: `all set`, or the names of the missing variables, or what is wrong with the IDs. It never prints values. (Do not run a dry run for this: gate 9 comes after the test gates, and a passing dry run goes on to package and start the game.)
    - Build: `docs/steam/BUILDS.md` has a row live on `development` (and later on `default`).
    - Store copy and capsule art: none tracked in the repo yet. If the owner wants them drafted, ask where they should live first (store art is an asset and enters only through the `asset-import` skill).
 3. Report: what is done, what is blocking Coming Soon, what is blocking Next Fest, and the next 3 actions with owners (owner or Claude).

@@ -54,7 +54,7 @@ pwsh tools/ue/package.ps1 -Config Development    # or Shipping
 
 - Build + cook + stage + pak + archive into `E:\CombatSimulatorBuilds\Windows` (outside the repo; override with `CS_PACKAGE_DIR`, which must end in `\Windows`). Takes many minutes; run it in the background.
 - Stdout is only the packaged directory path; UAT output goes to stderr.
-- Smoke-check the result: `& "<dir>\CombatSimulator.exe" -nullrhi -ExecCmds=quit` should exit 0.
+- Smoke-check the result the way release gate 11 does: start `<dir>\CombatSimulator\Binaries\Win64\CombatSimulator-Win64-<Config>.exe` (the Development exe has no suffix: `CombatSimulator.exe` in that folder) with `-CSSmokeTest="<file>" -windowed -ResX=960 -ResY=540 -nosound -unattended`. It opens a small window, checks the player's character, writes `PASS` or `FAIL: ...` to `<file>` and quits with exit 0 on PASS.
 
 ## Editor and MCP
 

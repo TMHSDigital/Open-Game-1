@@ -19,7 +19,7 @@ pwsh tools/steam/test-release.ps1          # tests the script with a fake build,
 
 What `dev` does, in order:
 1. **Gates 1 to 10** (exit `10 + n` on the first failure): on `main`, clean tree, HEAD pushed, UE 5.8.x, next version not in `docs/steam/BUILDS.md`, tests, secret scan, asset and decision checks, Steam env vars, staging recreated.
-2. **Bump** `ProjectVersion` (`0.<milestone>.<build>`) in `Game/Config/DefaultGame.ini` and commit it locally. The commit is pushed with the ledger row once Steam has the build, and undone if the commit itself fails or if packaging, staging, gate 11 or steamcmd fails first.
+2. **Bump** `ProjectVersion` (`0.<milestone>.<build>`) in `Game/Config/DefaultGame.ini` and commit it locally. The commit is pushed with the ledger row once Steam has the build, and undone if the commit itself fails or if packaging, staging, gate 11 or steamcmd fails first. One exception: when steamcmd printed a BuildID and then failed (for example the build uploaded but could not be set live), the build may exist on Steam, so the bump commit is kept and pushed, with no ledger row.
 3. **Package** with `tools/ue/package.ps1 -Config Shipping` (skip with `-SkipPackage`).
 4. **Stage** the Shipping package into `_scratch/steam/content`, dropping symbols, logs, `Saved`, `Intermediate`, `steam_appid.txt`, `Manifest_*.txt` and any stale non-Shipping exe left in the archive folder.
    **Gate 11** (exit 21): start the staged Shipping exe once with `-CSSmokeTest=<file>`. `UCSStartupCheck` checks the player's character (mesh, physics asset, animation, tuning, mapping context, pause action), writes PASS or FAIL and quits. On a failure the bump is undone and nothing is uploaded.
