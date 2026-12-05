@@ -13,7 +13,7 @@ clip: null
 
 ## Narrative
 
-<!-- narrative -->
+Weapons are in the game. Decision 0029 settles how a fighter gets one: the Run tab hands it out, E draws it from the right hip or puts it away, and E also picks up a weapon lying in reach in front, while G (or holding E) drops it. A weapon never comes loose on its own, even on a knockdown. The six blunt weapons from the CC0 pack were exported with their pivot at the grip and brought into Unreal. Their two swings, a level forehand and the backhand after it, were cut from CMU motion-captured swordplay and played twice as fast. The capture's hand markers held the pipe straight up, so the weapon is aimed along the swing instead. The owner looked at the swings before anything was built on them. With a weapon in hand the attack key swings, the whole weapon past the fist can hit, and its hits land harder than a punch through the same rules for staggering, knockdowns, the guard and bruising. A fighting dummy given a weapon swings where it used to jab. The movement gym has all six weapons beside the start. An independent review found that the exported weapon files recorded a temp path naming the account and that a packaged build would not have contained the weapon meshes. Both were fixed before anything was pushed, and the secrets scan now catches such paths. Build 0.1.27 is on the development branch. Next is tuning: one pipe forehand currently throws a dummy through the air, which is far too strong, and a few smaller issues from the review remain (holding the weapon key through a swing, pausing with E held, armed dummies still hooking with the weapon hand).
 
 ## Changes
 
