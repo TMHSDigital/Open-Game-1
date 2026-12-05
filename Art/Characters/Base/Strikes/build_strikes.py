@@ -194,7 +194,9 @@ GUARD_SHARE = 0.3  # how much of the captured guard hand's motion the other hand
 FULLBODY_CLIPS = (("A_Strike_Jab", "jab"), ("A_Strike_Cross", "cross"),
                   ("A_Strike_HookRear", "hook_rear"))
 # Full-body locomotion loops (decision 0031): one gait cycle each, in place, the last frame the first.
-LOCO_CLIPS = (("A_Loco_Walk", "walk"), ("A_Loco_Jog", "jog"), ("A_Loco_Run", "run"))
+LOCO_CLIPS = (("A_Loco_Walk", "walk"), ("A_Loco_Jog", "jog"), ("A_Loco_Run", "run"),
+              # The boxer's footwork in the guard: these replace the keyframed stance loops.
+              ("A_Stance_Idle", "guard"), ("A_Stance_Shuffle", "shuffle"), ("A_Stance_ShuffleSide", "side"))
 LOCO_HAND_CURL = 0.35  # share of the fist the hands close to when walking and running
 # The lead hook stays hand-set: its only clean cut (a southpaw's, mirrored) is a straight-armed swing.
 FULLBODY_MAP = {
@@ -749,9 +751,19 @@ class Rig:
             # Walking and running: square to the travel on average, and in place (the travel taken
             # out evenly, so the feet stay where they are planted relative to the body).
             mean = math.degrees(math.atan2(sum(math.sin(math.radians(h)) for h in hips), sum(math.cos(math.radians(h)) for h in hips)))
-            yaw = [-mean] * n
             travel = roots[-1] - roots[0]
             travel.z = 0.0
+            align = seg["meta"].get("align")
+            heading = math.degrees(math.atan2(travel.y, travel.x))
+            if align == "stance":
+                turn = stance()["pelvis_yaw"] - mean  # the guard: hips at the stance's angle
+            elif align == "forward":
+                turn = -90.0 - heading  # the travel toward the opponent (-y)
+            elif align == "right":
+                turn = 180.0 - heading  # the travel to the fighter's right (-x)
+            else:
+                turn = -mean  # walking and running: square to the travel
+            yaw = [turn] * n
             shift = [travel * (i / max(n - 1, 1)) for i in range(n)]
         else:
             stance_yaw = stance()["pelvis_yaw"]
@@ -760,7 +772,7 @@ class Rig:
             shift = [Vector((0.0, 0.0, 0.0))] * n
         prep = {"q": q, "scale": leg / seg["meta"]["leg_cm"], "dz": 0.0, "order": self.order(),
                 "yaw": [Matrix.Rotation(math.radians(a), 3, "Z") for a in yaw], "shift": shift,
-                "curl": LOCO_HAND_CURL if loop else 1.0}
+                "curl": 1.0 if not loop or seg["meta"].get("align") else LOCO_HAND_CURL}
         rest_ball = (self.rest_head("ball_l").z + self.rest_head("ball_r").z) * 0.5
         low = None
         for i in (range(n) if loop else (0,)):

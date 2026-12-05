@@ -244,6 +244,51 @@ LOOPS = {
 }
 
 
+# The boxer's footwork in the guard (decision 0031): name -> (take, first, last frame at 120 fps).
+# Stretches where subject 14 holds the guard without punching, found by scanning the boxing takes:
+# standing (bouncing), stepping forward, and stepping to the right.
+GUARD_LOOPS = {
+    # name: (take, first, last, align): the builder turns the loop so the hips sit at the stance's
+    # angle ("stance"), or so the travel goes toward the opponent ("forward") or to the right ("right").
+    "guard": ("14_03", 288, 372, "stance"),
+    "shuffle": ("14_03", 108, 180, "forward"),
+    "side": ("14_02", 384, 456, "right"),
+}
+
+
+def cut_window(name, take, first, last, align):
+    """A stretch of a take as a loop, in the builder's frame: facing (-y) where the hips face on
+    average, whichever way the boxer travels. The builder takes the travel out and closes the loop."""
+    bones, order = read_asf(CMU / (take.split("_")[0] + ".asf"))
+    frames = read_amc(CMU / (take + ".amc"))
+    fks = [fk(bones, order, f) for f in frames[first:last + 1]]
+    up = np.array([0.0, 1.0, 0.0])
+    left = np.mean([o["lhipjoint"][1] - o["rhipjoint"][1] for o in fks], axis=0)
+    left[1] = 0.0
+    left /= np.linalg.norm(left)
+    fwd = np.cross(left, up)
+    step = SRC_FPS // FPS
+    n = max(2, round((last - first) / step))
+    idx = [round(i * (last - first) / n) for i in range(n + 1)]
+    basis = np.stack([left, -fwd, up])
+    pts = {j: [list(np.round(basis @ fks[i][bone][end], 2)) for i in idx] for j, (bone, end) in JOINTS.items()}
+    rot = {b: [list(np.round((basis @ fks[i][b][2] @ basis.T).flatten(), 5)) for i in idx] for b in ROT_BONES}
+    rest_dir = {b: list(np.round(basis @ bones[b]["dir"], 5)) for b in ROT_BONES if b != "root"}
+    travel = basis @ (fks[-1]["root"][1] - fks[0]["root"][1])
+    travel[2] = 0.0
+    meta = {
+        "take": take, "loop": True, "align": align, "frames": n + 1, "first_120": first, "last_120": last,
+        "stride_cm_s": round(float(np.linalg.norm(travel)) / ((last - first) / SRC_FPS), 2),
+        "leg_cm": round(bones["lfemur"]["len"] + bones["ltibia"]["len"], 2),
+        "arm_cm": round(bones["lhumerus"]["len"] + bones["lradius"]["len"], 2),
+        "hand": "l", "start": 0.0, "peak": 0.0,
+    }
+    print(name, meta, "travel", list(np.round(travel, 1)))
+    return {"meta": meta, "joints": pts, "rot": rot, "rest_dir": rest_dir,
+            "rest_left": list(np.round(basis @ np.array([1.0, 0.0, 0.0]), 5)),
+            "rest_up": list(np.round(basis @ np.array([0.0, 1.0, 0.0]), 5))}
+
+
 def cut_loop(name, take):
     """One gait cycle of a locomotion take, in the builder's frame: forward along the travel (-y)."""
     bones, order = read_asf(CMU / (take.split("_")[0] + ".asf"))
@@ -295,7 +340,7 @@ def needed_files(names):
     """The CMU files the named cuts read: each take's .amc and its subject's .asf."""
     files = []
     for n in names:
-        take = LOOPS[n] if n in LOOPS else CUTS[n][0]
+        take = LOOPS[n] if n in LOOPS else GUARD_LOOPS[n][0] if n in GUARD_LOOPS else CUTS[n][0]
         for f in (take.split("_")[0] + ".asf", take + ".amc"):
             if f not in files:
                 files.append(f)
@@ -318,10 +363,11 @@ def fetch(files):
 
 def main():
     args = sys.argv[1:]
-    names = [a for a in args if a != "--fetch"] or list(CUTS) + list(LOOPS)
-    unknown = [n for n in names if n not in CUTS and n not in LOOPS]
+    known = list(CUTS) + list(LOOPS) + list(GUARD_LOOPS)
+    names = [a for a in args if a != "--fetch"] or known
+    unknown = [n for n in names if n not in known]
     if unknown:
-        sys.exit(f"unknown cut(s): {', '.join(unknown)} (known: {', '.join(list(CUTS) + list(LOOPS))})")
+        sys.exit(f"unknown cut(s): {', '.join(unknown)} (known: {', '.join(known)})")
     files = needed_files(names)
     if "--fetch" in args:
         fetch(files)
@@ -329,7 +375,8 @@ def main():
     if missing:
         sys.exit(f"missing in {CMU}: {', '.join(missing)}; run again with --fetch to download them "
                  "from mocap.cs.cmu.edu")
-    out = {n: cut_loop(n, LOOPS[n]) if n in LOOPS else cut(n, *CUTS[n]) for n in names}
+    out = {n: cut_loop(n, LOOPS[n]) if n in LOOPS else cut_window(n, *GUARD_LOOPS[n]) if n in GUARD_LOOPS else cut(n, *CUTS[n])
+           for n in names}
     (CMU / "segments.json").write_text(json.dumps(out))
     print("wrote", CMU / "segments.json")
 

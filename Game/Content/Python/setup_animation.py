@@ -544,9 +544,18 @@ def mocap_ground():
     stance = list(defaults.get_editor_property("stance_stride"))
     if len(stance) != 3:
         fail("stance_stride has %d rows; run the script without CS_ANIM_MOCAP_GROUND first" % len(stance))
+    # The stance loops are the boxer's captured footwork too (decision 0031): every row from strikes.json.
+    side = unreal.load_asset(STRIKES + "/A_Stance_ShuffleSide")
+    shuffle_speed = float(meta["A_Stance_Shuffle"]["stride_cm_s"])
+    side_speed = float(meta["A_Stance_ShuffleSide"]["stride_cm_s"])
+    stance[0] = unreal.CSStrideSample(stride_speed=0.0, seconds=stance_idle.get_play_length())
+    stance[1] = unreal.CSStrideSample(stride_speed=shuffle_speed, seconds=shuffle.get_play_length())
     stance[2] = unreal.CSStrideSample(stride_speed=jog_speed, seconds=jog.get_play_length())
     defaults.set_editor_property("stance_stride", stance)
-    for prop in ("ground_stride", "stance_stride"):
+    defaults.set_editor_property("stance_side_stride", [
+        unreal.CSStrideSample(stride_speed=0.0, seconds=stance_idle.get_play_length()),
+        unreal.CSStrideSample(stride_speed=side_speed, seconds=side.get_play_length())])
+    for prop in ("ground_stride", "stance_stride", "stance_side_stride"):
         log("%s: %s" % (prop, ", ".join("%.0f cm/s over %.2f s" % (r.get_editor_property("stride_speed"), r.get_editor_property("seconds"))
                                         for r in defaults.get_editor_property(prop))))
     abp.modify()
