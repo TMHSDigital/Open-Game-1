@@ -38,4 +38,5 @@ Do not edit rows by hand unless Steam and the ledger disagree and you are fixing
 | 0.1.26 | 27106067 | 09df228b33de093426edd84a9f74dcfdda92bf95 | 2026-12-03T03:57:51Z | 2026-12-03T03:57:51Z | 2026-12-05T18:15:06Z |  |  |  |
 | 0.1.27 | 27170849 | cdcb9ce511e34bd000a6e4b5d38f967c59532315 | 2026-12-05T18:15:06Z | 2026-12-05T18:15:06Z | 2026-12-05T19:54:47Z |  |  |  |
 | 0.1.28 | 27172072 | a60f9a0fd55ffdf4b3c1c66749383c26840ad634 | 2026-12-05T19:54:47Z | 2026-12-05T19:54:47Z | 2026-12-05T22:49:03Z |  |  | Repo audit: stance foot slide fixed, stagger physics, weapon spawn, run history saved safely, hit-stop and many tooling fixes |
-| 0.1.29 | 27174239 | d2d261df264c17712501071da131311ce5a25f6a | 2026-12-05T22:49:03Z | 2026-12-05T22:49:03Z |  |  |  | Weapon spawn menu (B), dropped weapons no longer thrown, full-body motion-captured jab, cross and rear hook |
+| 0.1.29 | 27174239 | d2d261df264c17712501071da131311ce5a25f6a | 2026-12-05T22:49:03Z | 2026-12-05T22:49:03Z | 2026-12-05T23:24:56Z |  |  | Weapon spawn menu (B), dropped weapons no longer thrown, full-body motion-captured jab, cross and rear hook |
+| 0.1.30 | 27174751 | c05094b710fbe7ba4bc40eca06469fa9693cf1e7 | 2026-12-05T23:24:56Z | 2026-12-05T23:24:56Z |  |  |  | Full-body motion-captured walk, jog and run; walk speed 140 cm/s |
