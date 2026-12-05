@@ -31,7 +31,7 @@ SRC_FPS, FPS = 120, 30
 # The lead hook is a southpaw's (right hand, right foot forward) mirrored into the orthodox stance:
 # the takes hold no clean orthodox one.
 CUTS = {
-    "jab": ("14_03", 5394, "l", False),
+    "jab": ("14_03", 5026, "l", False),  # full body (decision 0031): hips stay bladed, the shoulders turn 20 degrees
     "cross": ("14_01", 2607, "r", False),
     "hook_rear": ("14_03", 4718, "r", False),
     "hook_lead": ("14_01", 2858, "r", True),
@@ -59,6 +59,12 @@ JOINTS = {
     "knuckles_l": ("lhand", 1), "knuckles_r": ("rhand", 1),
     "thumb_l": ("lthumb", 1), "thumb_r": ("rthumb", 1),
 }
+
+# The captured bones whose turn the full-body retarget copies (decision 0031): each one's rotation
+# from the ASF rest pose (a T-pose) in world space, per frame, and its rest direction.
+ROT_BONES = ("root", "lowerback", "upperback", "thorax", "lowerneck", "upperneck", "head",
+             "lclavicle", "lhumerus", "lradius", "lhand", "rclavicle", "rhumerus", "rradius", "rhand",
+             "lfemur", "ltibia", "lfoot", "ltoes", "rfemur", "rtibia", "rfoot", "rtoes")
 
 
 def euler_xyz(deg):
@@ -144,10 +150,13 @@ def cut(name, take, peak, hand, mirror):
     bones, order = read_asf(CMU / (take.split("_")[0] + ".asf"))
     frames = read_amc(CMU / (take + ".amc"))
     pts = {j: [] for j in JOINTS}
+    rots = {b: [] for b in ROT_BONES}
     for f in frames[max(0, peak - 120):peak + 120]:
         o = fk(bones, order, f)
         for j, (bone, end) in JOINTS.items():
             pts[j].append(o[bone][end])
+        for b in ROT_BONES:
+            rots[b].append(o[b][2])
     pts = {j: np.array(v) for j, v in pts.items()}
     pk = min(peak, 120)
     ext = np.linalg.norm(pts["wrist_" + hand] - pts["shoulder_" + hand], axis=1)
@@ -158,6 +167,10 @@ def cut(name, take, peak, hand, mirror):
     windup_max = 96 if swing else 48  # a swing draws back further than a punch
     while start > 1 and speed[start - 1] > 120.0 and pk - start < windup_max:
         start -= 1
+    if not swing:
+        # A punch thrown in a combination is still pulling back from the one before when it starts
+        # moving: begin at the guard, where the fist is closest to the shoulder before the peak.
+        start = pk - int(np.argmin(ext[pk - min(windup_max, pk - 1):pk + 1][::-1]))
     # Recovery: on until the fist is back near where it started, or 0.3 s (the builder fades the
     # rest back to its guard).
     end = pk
@@ -165,6 +178,9 @@ def cut(name, take, peak, hand, mirror):
     recover_max = 72 if swing else 36
     while end < len(ext) - 1 and end - pk < recover_max and np.linalg.norm(pts["wrist_" + hand][end] - home) > 6.0:
         end += 1
+    if not swing:
+        # And end back in the guard, where the fist is closest again, before the next punch leaves.
+        end = pk + int(np.argmin(ext[pk:min(len(ext), pk + recover_max + 1)]))
     lead_in = 8  # 2 frames at 30 fps of the guard before the strike moves
     first = max(0, start - lead_in)
     up = np.array([0.0, 1.0, 0.0])
@@ -175,8 +191,9 @@ def cut(name, take, peak, hand, mirror):
         left /= np.linalg.norm(left)
         fwd = np.cross(left, up)
     else:
-        # The opponent: along the strike, flattened.
-        fwd = pts["wrist_" + hand][pk] - pts["shoulder_" + hand][pk]
+        # The opponent: along the strike, flattened. A hook's arm crosses the body at the hit, so
+        # its opponent is where the fist lands seen from the body's middle instead.
+        fwd = (pts["wrist_" + hand][pk] - (pts["root"][pk] if name.startswith("hook") else pts["shoulder_" + hand][pk]))
         fwd[1] = 0.0
         fwd /= np.linalg.norm(fwd)
         left = np.cross(up, fwd)
@@ -184,10 +201,26 @@ def cut(name, take, peak, hand, mirror):
     step = SRC_FPS // FPS * rate
     idx = list(range(first, end + 1, step))
     out = {j: [list(np.round(basis @ v[i], 2)) for i in idx] for j, v in pts.items()}
+    # Rotations into the same frame: R' = B R B^T; rest directions B d. (The root's "direction" is
+    # unused: it has no length.)
+    rot = {b: [list(np.round((basis @ v[i] @ basis.T).flatten(), 5)) for i in idx] for b, v in rots.items()}
+    rest_dir = {b: list(np.round(basis @ bones[b]["dir"], 5)) for b in ROT_BONES if b != "root"}
+    # The captured body's rest frame (the ASF T-pose: +x its left, +y up) in the builder's axes.
+    rest_left, rest_up = basis @ np.array([1.0, 0.0, 0.0]), basis @ np.array([0.0, 1.0, 0.0])
     if mirror:
         # Left for right: swap the sides and flip x.
         swap = {j: j[:-1] + ("r" if j.endswith("l") else "l") if j[-2:] in ("_l", "_r") else j for j in out}
         out = {swap[j]: [[-p[0], p[1], p[2]] for p in v] for j, v in out.items()}
+        # A rotation mirrors as M R M (M flips x); CMU bone names carry their side as the first letter.
+        M = np.diag([-1.0, 1.0, 1.0])
+
+        def side_swap(b):
+            return ("r" + b[1:] if b[0] == "l" else "l" + b[1:]) if b[0] in "lr" and b[1:] in (
+                "clavicle", "humerus", "radius", "hand", "femur", "tibia", "foot", "toes") else b
+        rot = {side_swap(b): [list(np.round((M @ np.array(m).reshape(3, 3) @ M).flatten(), 5)) for m in v] for b, v in rot.items()}
+        rest_dir = {side_swap(b): list(np.round(M @ np.array(d), 5)) for b, d in rest_dir.items()}
+        # Mirrored, the body's left is where its right was.
+        rest_left, rest_up = M @ -rest_left, M @ rest_up
     arm = bones[hand + "humerus"]["len"] + bones[hand + "radius"]["len"]
     leg = bones[hand + "femur"]["len"] + bones[hand + "tibia"]["len"]
     meta = {
@@ -198,7 +231,8 @@ def cut(name, take, peak, hand, mirror):
         "fist_speed_cm_s": round(float(speed[start:pk + 1].max()) * rate, 1),
     }
     print(name, meta)
-    return {"meta": meta, "joints": out}
+    return {"meta": meta, "joints": out, "rot": rot, "rest_dir": rest_dir,
+            "rest_left": list(np.round(rest_left, 5)), "rest_up": list(np.round(rest_up, 5))}
 
 
 def needed_files(names):

@@ -44,13 +44,13 @@ TArray<FCSStrikeMoveData> FCSStrikeMoveData::Defaults()
 	return {
 		//                                   right  leg    hook   windup strike recover reach speed  mass  cost
 		WithClip(Row(ECSStrikeMove::Jab,       false, false, false, 0.6f,  0.8f,  0.7f,   0.85f, 0.85f, 0.55f, 6.f),
-			TEXT("A_Strike_Jab"), 0.1333f, 0.2667f),
+			TEXT("A_Strike_Jab"), 0.1667f, 0.3f),
 		WithClip(Row(ECSStrikeMove::Straight,  true,  false, false, 1.0f,  1.0f,  1.0f,   1.05f, 1.0f,  1.0f,  12.f),
-			TEXT("A_Strike_Cross"), 0.1667f, 0.2667f),
+			TEXT("A_Strike_Cross"), 0.1333f, 0.2f),
 		WithClip(Row(ECSStrikeMove::HookLeft,  false, false, true,  1.1f,  1.3f,  1.1f,   0.85f, 1.0f,  1.3f,  16.f),
 			TEXT("A_Strike_HookLead"), 0.1667f, 0.2667f),
 		WithClip(Row(ECSStrikeMove::HookRight, true,  false, true,  1.1f,  1.3f,  1.1f,   0.85f, 1.0f,  1.3f,  16.f),
-			TEXT("A_Strike_HookRear"), 0.1667f, 0.2667f),
+			TEXT("A_Strike_HookRear"), 0.1333f, 0.2333f),
 		WithClip(Row(ECSStrikeMove::Kick,      true,  true,  false, 1.8f,  1.6f,  1.6f,   1.45f, 0.9f,  2.2f,  24.f),
 			TEXT("A_Strike_FrontKick"), 0.3f, 0.4333f),
 		// Weapon swings (decision 0029), times the held weapon's scales: heavier and longer than a

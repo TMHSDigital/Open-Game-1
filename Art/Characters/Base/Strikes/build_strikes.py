@@ -187,6 +187,22 @@ MOCAP_LIMIT = {
     "swing_back": dict(hips=30.0, shoulders=50.0, travel=15.0),  # more and the back turns to the opponent
 }
 GUARD_SHARE = 0.3  # how much of the captured guard hand's motion the other hand takes
+
+# Full-body retargets (decision 0031): every body bone takes its captured turn, not the key poses.
+# Target bone -> CMU bone. Where the rig has more bones than the capture (the spine, the neck), the
+# bones share the captured bone's turn. Twist and finger bones follow their parents (fists).
+FULLBODY_CLIPS = (("A_Strike_Jab", "jab"), ("A_Strike_Cross", "cross"),
+                  ("A_Strike_HookRear", "hook_rear"))
+# The lead hook stays hand-set: its only clean cut (a southpaw's, mirrored) is a straight-armed swing.
+FULLBODY_MAP = {
+    "pelvis": "root",
+    "spine_01": "lowerback", "spine_02": "lowerback", "spine_03": "upperback", "spine_04": "thorax", "spine_05": "thorax",
+    "neck_01": "lowerneck", "neck_02": "upperneck", "head": "head",
+    "clavicle_l": "lclavicle", "upperarm_l": "lhumerus", "lowerarm_l": "lradius", "hand_l": "lhand",
+    "clavicle_r": "rclavicle", "upperarm_r": "rhumerus", "lowerarm_r": "rradius", "hand_r": "rhand",
+    "thigh_l": "lfemur", "calf_l": "ltibia", "foot_l": "lfoot", "ball_l": "ltoes",
+    "thigh_r": "rfemur", "calf_r": "rtibia", "foot_r": "rfoot", "ball_r": "rtoes",
+}
 FADE_SHARE = 0.6  # the last share of the recovery over which the captured motion fades out
 
 
@@ -689,7 +705,129 @@ class Rig:
             p.keyframe_insert("rotation_quaternion", frame=frame, group=p.name)
 
 
+    # ---- full-body retarget (decision 0031) ----
+
+    def order(self):
+        out = []
+
+        def visit(b):
+            out.append(b.name)
+            for c in b.children:
+                visit(c)
+        for b in self.arm.data.bones:
+            if b.parent is None:
+                visit(b)
+        return out
+
+    def fullbody_prep(self, seg):
+        """Per clip: how each mapped bone's rest lines up with the capture's T-pose, the scale, the floor."""
+        def frame(left, up):
+            left = left.normalized()
+            up = (up - left * up.dot(left)).normalized()
+            return Matrix((left, up.cross(left), up)).transposed()
+        q = {}
+        for t, c in FULLBODY_MAP.items():
+            rest = self.rest[t].to_3x3()
+            if c == "root":
+                # The pelvis: the rig's rest frame (left +X, up +Z) onto the capture's rest frame.
+                q[t] = frame(Vector(seg["rest_left"]), Vector(seg["rest_up"])) @ frame(Vector((1, 0, 0)), UP).inverted()
+            else:
+                rest_dir = Vector((rest[0][1], rest[1][1], rest[2][1])).normalized()
+                q[t] = rest_dir.rotation_difference(Vector(seg["rest_dir"][c]).normalized()).to_matrix()
+        leg = self.len["thigh_l"] + self.len["calf_l"]
+        # Boxers circle while they punch, so a cut turns as a whole as well as into the punch. Take
+        # the drift out: turn each frame about the vertical so the hips start and end at the
+        # stance's angle, by a turn that changes evenly over the clip; the turn into the punch stays.
+        hips = [math.degrees(math.atan2((Vector(a) - Vector(b)).y, (Vector(a) - Vector(b)).x))
+                for a, b in zip(seg["joints"]["hip_l"], seg["joints"]["hip_r"])]
+        stance_yaw = stance()["pelvis_yaw"]
+        first, last = _wrap(stance_yaw - hips[0]), _wrap(stance_yaw - hips[-1])
+        n = len(hips)
+        yaw = [first + (_wrap(last - first)) * i / max(n - 1, 1) for i in range(n)]
+        prep = {"q": q, "scale": leg / seg["meta"]["leg_cm"], "dz": 0.0, "order": self.order(),
+                "yaw": [Matrix.Rotation(math.radians(a), 3, "Z") for a in yaw]}
+        self.pose_fullbody(seg, 0, prep)
+        rest_ball = (self.rest_head("ball_l").z + self.rest_head("ball_r").z) * 0.5
+        prep["dz"] = rest_ball - min(self.head("ball_l").z, self.head("ball_r").z)
+        return prep
+
+    def pose_fullbody(self, seg, i, prep):
+        """Set every bone for frame i of a captured cut: mapped bones take the captured turn."""
+        root0 = Vector(seg["joints"]["root"][0])
+        turn = prep["yaw"][i]
+        pel = self.rest_head("pelvis") + turn @ (Vector(seg["joints"]["root"][i]) - root0) * prep["scale"] + Vector((0.0, 0.0, prep["dz"]))
+        posed = {}
+        for name in prep["order"]:
+            bone = self.arm.data.bones[name]
+            rest = self.rest[name]
+            base = posed[bone.parent.name] @ self.rest[bone.parent.name].inverted() @ rest if bone.parent else rest.copy()
+            if name in FULLBODY_MAP:
+                r = seg["rot"][FULLBODY_MAP[name]][i]
+                want = (turn @ Matrix((r[0:3], r[3:6], r[6:9])) @ prep["q"][name] @ rest.to_3x3()).to_4x4()
+                want.translation = pel if name == "pelvis" else base.translation
+                basis = base.inverted() @ want
+            elif name in self.fist_basis:
+                basis = self.fist_basis[name].to_matrix().to_4x4()
+            else:
+                basis = Matrix.Identity(4)
+            posed[name] = base @ basis
+            self.pb[name].matrix_basis = basis
+        self.update()
+
+    def steer_fist(self, side, target):
+        """Bend the punching arm so the wrist reaches target, keeping the hand's own turn."""
+        hand = self.pb[f"hand_{side}"].matrix.to_3x3()
+        elbow = self.head(f"lowerarm_{side}")
+        root = self.head(f"upperarm_{side}")
+        pole = elbow + (elbow - (root + target) * 0.5).normalized() * 10.0
+        self.two_bone(f"upperarm_{side}", f"lowerarm_{side}", target, pole)
+        m = hand.to_4x4()
+        m.translation = self.head(f"hand_{side}")
+        self.pb[f"hand_{side}"].matrix = m
+        self.update()
+
+
 # --------------------------------------------------------------------------------------------
+
+
+def fullbody_frames(rig, name):
+    """Pose each frame of a captured cut on the rig (decision 0031) and yield the frame number after
+    posing it. The punching fist is steered onto the same target as the hand-set strike at full
+    extension, more of the way the further it has travelled, so strikes land where the game aims."""
+    seg = SEGMENTS[name]
+    meta = seg["meta"]
+    hand = meta["hand"]
+    prep = rig.fullbody_prep(seg)
+    n, pk = meta["frames"], round(meta["peak"])
+    rig.pose_fullbody(seg, pk, prep)
+    steer = MOCAP_PEAK[name]["wrist"] - rig.head(f"hand_{hand}")
+    print(f"STRIKES {name}: fist at the peak {tuple(round(c, 1) for c in rig.head(f'hand_{hand}'))}, steered by {tuple(round(c, 1) for c in steer)}")
+    wrist = [prep["yaw"][i] @ Vector(p) for i, p in enumerate(seg["joints"]["wrist_" + hand])]
+    travel_pk = max((wrist[pk] - wrist[0]).length, 1.0)
+    for i in range(n):
+        rig.pose_fullbody(seg, i, prep)
+        share = min((wrist[i] - wrist[0]).length / travel_pk, 1.0)
+        if i > pk:
+            # Back from the peak the steering lets go as the fist returns to the guard.
+            share = min(share, max(0.0, 1.0 - (i - pk) / max(n - 1 - pk, 1)))
+        rig.steer_fist(hand, rig.head(f"hand_{hand}") + steer * share)
+        yield i
+
+
+def fullbody_active(name):
+    meta = SEGMENTS[name]["meta"]
+    return (max(0, int(math.floor(meta["start"] + (meta["peak"] - meta["start"]) * 0.5))), int(round(meta["peak"])))
+
+
+def checks_posed(rig):
+    out = {}
+    for side in ("l", "r"):
+        out[f"fist_{side}"] = [round(c, 1) for c in rig.head(f"middle_01_{side}")]
+    out["foot_r"] = [round(c, 1) for c in rig.head("ball_r")]
+    for side in ("l", "r"):
+        out[f"shoulder_{side}"] = [round(c, 1) for c in rig.head(f"upperarm_{side}")]
+        out[f"elbow_{side}"] = [round(c, 1) for c in rig.head(f"lowerarm_{side}")]
+    return out
 
 
 def checks(rig, name, keys, active):
@@ -727,7 +865,8 @@ def build(arm, only, keyframed=False):
     global RIG_ARM_CM
     rig = Rig(arm)
     RIG_ARM_CM = rig.len["upperarm_l"] + rig.len["lowerarm_l"]
-    wanted = [(clip, cut) for clip, cut in MOCAP_CLIPS if not only or clip in only]
+    fullbody = {} if keyframed else {clip: cut for clip, cut in FULLBODY_CLIPS if not only or clip in only}
+    wanted = [(clip, cut) for clip, cut in MOCAP_CLIPS + FULLBODY_CLIPS if not only or clip in only]
     if not keyframed and wanted:
         segments = json.loads(SEGMENTS_PATH.read_text()) if SEGMENTS_PATH.exists() else {}
         problem = missing_capture(wanted, segments, SEGMENTS_PATH.exists())
@@ -735,14 +874,38 @@ def build(arm, only, keyframed=False):
             raise SystemExit(f"STRIKES: {problem}")
         SEGMENTS.update(segments)
         for clip, cut in wanted:
-            CLIPS[clip] = (lambda c=cut: mocap(c))
-            print(f"STRIKES {clip}: from motion capture ({SEGMENTS[cut]['meta']['take']})")
+            if clip not in fullbody:
+                CLIPS[clip] = (lambda c=cut: mocap(c))
+            print(f"STRIKES {clip}: from motion capture ({SEGMENTS[cut]['meta']['take']}{', full body' if clip in fullbody else ''})")
     arm.animation_data_create()
     source = hashlib.sha1(EXPORT_SCRIPT.read_bytes())
     source.update(Path(bpy.data.filepath).read_bytes())
     meta = {}
+    for name, cut in fullbody.items():
+        action = bpy.data.actions.new(name)
+        action.use_fake_user = True
+        arm.animation_data.action = action
+        digest = source.copy()
+        last = 0
+        for f in fullbody_frames(rig, cut):
+            rig.key(f)
+            digest.update(pose_text(rig.pb).encode())
+            last = f
+        active = fullbody_active(cut)
+        # Pose the peak again for the checks (the generator stops with the rig there).
+        for f in fullbody_frames(rig, cut):
+            if f == active[1]:
+                break
+        meta[name] = {
+            "frames": last + 1, "seconds": round(last / FPS, 4),
+            "active": {"start": round(active[0] / FPS, 4), "end": round(active[1] / FPS, 4)},
+            "loop": False, "stride_cm_s": 0.0,
+            "checks": checks_posed(rig),
+            "keys_sha1": digest.hexdigest(),
+        }
+        print(f"STRIKES {name}: {last + 1} frames, full body, {meta[name]}")
     for name, make in CLIPS.items():
-        if only and name not in only:
+        if (only and name not in only) or name in fullbody:
             continue
         keys, active = make()
         action = bpy.data.actions.new(name)

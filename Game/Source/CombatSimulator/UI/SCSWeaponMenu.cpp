@@ -12,7 +12,7 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
-namespace
+namespace CSWeaponMenuStyle
 {
 	const FLinearColor PanelColor(0.02f, 0.02f, 0.025f, 0.85f);
 	const FLinearColor FaintColor(0.7f, 0.7f, 0.72f, 1.f);
@@ -64,17 +64,17 @@ void SCSWeaponMenu::Construct(const FArguments& InArgs)
 	[
 		SNew(SBorder)
 		.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-		.BorderBackgroundColor(PanelColor)
+		.BorderBackgroundColor(CSWeaponMenuStyle::PanelColor)
 		.Padding(16.f)
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 4.f)
 			[
-				SNew(STextBlock).Font(Font(14, true)).Text(FText::FromString(TEXT("Weapons")))
+				SNew(STextBlock).Font(CSWeaponMenuStyle::Font(14, true)).Text(FText::FromString(TEXT("Weapons")))
 			]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 10.f)
 			[
-				SNew(STextBlock).Font(Font(10)).ColorAndOpacity(FaintColor)
+				SNew(STextBlock).Font(CSWeaponMenuStyle::Font(10)).ColorAndOpacity(CSWeaponMenuStyle::FaintColor)
 				.Text(FText::FromString(TEXT("Click, or press the number (Shift and the number for the opponent). B closes. The game keeps running.")))
 				.WrapTextAt(520.f)
 			]
@@ -86,7 +86,7 @@ void SCSWeaponMenu::Construct(const FArguments& InArgs)
 			]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 10.f, 0.f, 0.f)
 			[
-				SNew(STextBlock).Font(Font(10)).ColorAndOpacity(FaintColor).Text(this, &SCSWeaponMenu::StatusText)
+				SNew(STextBlock).Font(CSWeaponMenuStyle::Font(10)).ColorAndOpacity(CSWeaponMenuStyle::FaintColor).Text(this, &SCSWeaponMenu::StatusText)
 			]
 		]
 	];
@@ -98,7 +98,7 @@ TSharedRef<SWidget> SCSWeaponMenu::BuildColumn(ECSWeaponMenuTarget Target)
 	TSharedRef<SVerticalBox> Column = SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 6.f)
 		[
-			SNew(STextBlock).Font(Font(12, true)).Text(FText::FromString(bOpponent ? TEXT("Opponent") : TEXT("You")))
+			SNew(STextBlock).Font(CSWeaponMenuStyle::Font(12, true)).Text(FText::FromString(bOpponent ? TEXT("Opponent") : TEXT("You")))
 		];
 	int32 InColumn = 0;
 	for (int32 i = 0; i < Rows.Num(); ++i)
@@ -122,7 +122,7 @@ TSharedRef<SWidget> SCSWeaponMenu::BuildColumn(ECSWeaponMenuTarget Target)
 					return FReply::Handled();
 				})
 				[
-					SNew(STextBlock).Font(Font(11)).Text(FText::FromString(Label))
+					SNew(STextBlock).Font(CSWeaponMenuStyle::Font(11)).Text(FText::FromString(Label))
 				]
 			]
 		];
@@ -132,7 +132,7 @@ TSharedRef<SWidget> SCSWeaponMenu::BuildColumn(ECSWeaponMenuTarget Target)
 
 FReply SCSWeaponMenu::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
-	const int32 Digit = DigitOf(InKeyEvent.GetKey());
+	const int32 Digit = CSWeaponMenuStyle::DigitOf(InKeyEvent.GetKey());
 	if (Digit != INDEX_NONE)
 	{
 		const int32 Row = FCSWeaponMenuModel::RowForDigit(Rows, Digit, InKeyEvent.IsShiftDown());
@@ -171,8 +171,8 @@ FText SCSWeaponMenu::StatusText() const
 	const ACSPlayerController* Controller = Owner.Get();
 	const ACSCharacter* Player = Controller ? Cast<ACSCharacter>(Controller->GetPawn()) : nullptr;
 	const ACSCharacter* Opponent = FCSWeaponMenuModel::FindOpponent(Player);
-	FString Text = FString::Printf(TEXT("You: %s.   Opponent: %s."), *CarriedName(Player),
-		Opponent ? *CarriedName(Opponent) : TEXT("none"));
+	FString Text = FString::Printf(TEXT("You: %s.   Opponent: %s."), *CSWeaponMenuStyle::CarriedName(Player),
+		Opponent ? *CSWeaponMenuStyle::CarriedName(Opponent) : TEXT("none"));
 	if (!LastResult.IsEmpty())
 	{
 		Text += TEXT("\n") + LastResult;
