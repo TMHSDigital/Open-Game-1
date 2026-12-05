@@ -90,6 +90,13 @@ public:
 	/** The pattern every opponent starts with: a jab, a one-two, a right hook, a kick, a jab and a left hook. */
 	static TArray<FCSOpponentAttack> DefaultPattern();
 
+	/**
+	 * The move thrown for Move by a dummy holding a weapon (bArmed, decision 0029): the jab becomes the
+	 * forehand swing and the straight the backhand, so the pattern's one-two is a forehand and
+	 * backhand; the hooks and the kick stay.
+	 */
+	static ECSStrikeMove ArmedMove(ECSStrikeMove Move, bool bArmed);
+
 	/** What it throws at a crouched target instead of the pattern: a kick. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CS|Opponent")
 	FCSOpponentAttack LowAttack;

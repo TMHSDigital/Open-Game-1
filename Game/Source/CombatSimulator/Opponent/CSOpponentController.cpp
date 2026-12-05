@@ -1,4 +1,5 @@
 #include "CSOpponentController.h"
+#include "CSWeaponComponent.h"
 
 #include "../CSTargetDummy.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -115,9 +116,24 @@ void ACSOpponentController::MoveAlong(ACSCharacter& Self, const FVector& Directi
 	}
 }
 
+ECSStrikeMove ACSOpponentController::ArmedMove(ECSStrikeMove Move, bool bArmed)
+{
+	if (!bArmed)
+	{
+		return Move;
+	}
+	switch (Move)
+	{
+	case ECSStrikeMove::Jab: return ECSStrikeMove::WeaponForehand;
+	case ECSStrikeMove::Straight: return ECSStrikeMove::WeaponBackhand;
+	default: return Move;
+	}
+}
+
 bool ACSOpponentController::Punch(ACSCharacter& Self)
 {
-	if (!Attack.Moves.IsValidIndex(MoveIndex) || !Self.StrikeWith(Attack.Moves[MoveIndex]))
+	const bool bArmed = Self.GetWeapons() && Self.GetWeapons()->GetHeldWeapon();
+	if (!Attack.Moves.IsValidIndex(MoveIndex) || !Self.StrikeWith(ArmedMove(Attack.Moves[MoveIndex], bArmed)))
 	{
 		return false;
 	}

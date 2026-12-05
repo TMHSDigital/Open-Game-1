@@ -7,6 +7,7 @@
 
 #include "../CSGameMode.h"
 #include "../CSTargetDummy.h"
+#include "../Opponent/CSOpponentController.h"
 #include "../Playtest/CSPlaytestRunner.h"
 #include "../Run/CSRunDirector.h"
 #include "../Run/CSRunSetup.h"
@@ -665,6 +666,90 @@ bool FCSWeaponsRunHandsOutTest::RunTest(const FString& Parameters)
 		}
 		TestEqual(TEXT("Leaving the run: no weapons left"), CountWeapons(World, false), 0);
 		return true;
+	}));
+	EndPlay();
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([]() { UCSRunStore::bUseFile = true; return true; }));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSWeaponsArmedMoveTest, "CombatSimulator.CS.Weapons.ArmedOpponentMoves", CSWeaponTests::TestFlags)
+bool FCSWeaponsArmedMoveTest::RunTest(const FString& Parameters)
+{
+	using M = ECSStrikeMove;
+	TestTrue(TEXT("Armed, a jab is a forehand"), ACSOpponentController::ArmedMove(M::Jab, true) == M::WeaponForehand);
+	TestTrue(TEXT("Armed, a straight is a backhand"), ACSOpponentController::ArmedMove(M::Straight, true) == M::WeaponBackhand);
+	for (const M Move : {M::HookLeft, M::HookRight, M::Kick})
+	{
+		TestTrue(FString::Printf(TEXT("Armed, the %s stays"), *FCSStrikeMoveData::Describe(Move)), ACSOpponentController::ArmedMove(Move, true) == Move);
+	}
+	for (const M Move : {M::Jab, M::Straight, M::HookLeft, M::HookRight, M::Kick})
+	{
+		TestTrue(FString::Printf(TEXT("Bare-handed, the %s stays"), *FCSStrikeMoveData::Describe(Move)), ACSOpponentController::ArmedMove(Move, false) == Move);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSWeaponsArmedOpponentTest, "CombatSimulator.CS.Weapons.ArmedOpponentSwings", CSWeaponTests::TestFlags)
+bool FCSWeaponsArmedOpponentTest::RunTest(const FString& Parameters)
+{
+	using namespace CSWeaponTests;
+	UCSRunStore::bUseFile = false;
+	StartPlay(this, PlaneMap, 1.5f);
+	TSharedRef<FStage> S = MakeShared<FStage>();
+	S->StageStart = FPlatformTime::Seconds();
+	TSharedRef<bool> bSwung = MakeShared<bool>(false);
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, S, bSwung]()
+	{
+		UWorld* World = PlayWorld();
+		ACSGameMode* Mode = World ? Cast<ACSGameMode>(World->GetAuthGameMode()) : nullptr;
+		UCSRunDirector* Director = Mode ? Mode->GetRunDirector() : nullptr;
+		if (!Director || S->Waited() > 40.0)
+		{
+			AddError(FString::Printf(TEXT("Stage %d did not finish (no swing seen)"), S->Stage));
+			return true;
+		}
+		FCSPlaytestContext C;
+		C.World = World;
+		C.Mode = Mode;
+		C.Controller = World->GetFirstPlayerController();
+		if (S->Stage == 0)
+		{
+			if (!C.Player())
+			{
+				return false;
+			}
+			FCSRunSetup Setup;
+			Setup.SetValue(TEXT("Dummies"), 1.f);
+			Setup.SetValue(TEXT("Distance"), 250.f);
+			Setup.SetValue(TEXT("Opponents"), 1.f);
+			Setup.SetValue(TEXT("OpponentWeapon"), 1.f);
+			Setup.SetValue(TEXT("TimeLimit"), 0.f);
+			FString Reason;
+			TestTrue(TEXT("The run starts"), Director->StartRun(Setup, Reason));
+			S->Next();
+			return false;
+		}
+		ACSTargetDummy* Dummy = C.Dummy();
+		if (Mode->IsResetPending() || !Dummy || S->Waited() < 0.5)
+		{
+			return false;
+		}
+		const UCSStrikeComponent* Strike = Dummy->GetStrike();
+		if (Strike && Strike->GetPhase() != ECSStrikePhase::None)
+		{
+			const ECSStrikeMove Move = Strike->GetMove();
+			if (Move == ECSStrikeMove::Jab || Move == ECSStrikeMove::Straight)
+			{
+				AddError(TEXT("An armed dummy threw a bare-handed jab or straight"));
+				return true;
+			}
+			if (Move == ECSStrikeMove::WeaponForehand)
+			{
+				TestTrue(TEXT("The armed dummy swings its pipe"), Strike->GetSwingWeapon() != nullptr);
+				return true;
+			}
+		}
+		return false;
 	}));
 	EndPlay();
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([]() { UCSRunStore::bUseFile = true; return true; }));
