@@ -90,7 +90,13 @@ ACSWeapon* ACSWeapon::Spawn(UWorld* World, const FCSWeaponData& Data, const FTra
 	Weapon->WeaponId = Data.Id;
 	Weapon->bSpawned = true;
 	Weapon->FinishSpawning(Transform);
-	return Weapon->MeshComponent->GetStaticMesh() ? Weapon : nullptr;
+	if (!Weapon->MeshComponent->GetStaticMesh())
+	{
+		// No mesh: nothing to hold or see. Not left in the world as an invisible physics body (#134).
+		Weapon->Destroy();
+		return nullptr;
+	}
+	return Weapon;
 }
 
 void ACSWeapon::OnConstruction(const FTransform& Transform)
