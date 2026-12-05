@@ -116,6 +116,12 @@ bool UCSCaptureSubsystem::Tick(float DeltaTime)
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		Camera = World->SpawnActor<ACameraActor>(Params);
+		if (!Camera || !Camera->GetCameraComponent())
+		{
+			// Fail with a result file rather than crash the capture run (issue #107).
+			Fail(TEXT("the capture camera could not be spawned"));
+			return true;
+		}
 		Camera->GetCameraComponent()->SetConstraintAspectRatio(false);
 		PC->SetViewTarget(Camera);
 		// The player's own camera manager would otherwise fade or blend; the capture camera wins outright.
