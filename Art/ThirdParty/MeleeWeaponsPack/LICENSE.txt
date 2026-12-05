@@ -1,0 +1,10 @@
+3dmodelscc0 Melee Weapons Pack (subset: NailBat, Rusty_pipe, Hammer, Crowbar, TireIron, PoliceBaton)
+
+Source: https://3dmodelscc0.itch.io/free-cc0-melee-weapons-pack
+Author: 3dmodelscc0
+License: CC0 1.0 Universal (public domain dedication)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The source listing states: "Collection of 21 unique 3D melee weapons, all offered
+under a CC0 public domain license." Checked at the source on 2026-12-05.
+Files are unmodified from the original MeleeWeaponsPack.rar download.
