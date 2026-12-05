@@ -282,7 +282,12 @@ bool UCSStrikeComponent::StartMove(ECSStrikeMove Move)
 		{
 			SetAnimationOverride(1.f);
 		}
-		else if (MoveRow.bLeg)
+		else
+		{
+			// The step-in wind-up is a clip strike's; a steered strike times its own (issue #90).
+			StepWindupSeconds = 0.f;
+		}
+		if (!Clip && MoveRow.bLeg)
 		{
 			// A kick that lost its clip here: its leg is simulated like any steered kick's.
 			if (UCSPhysicsBodyComponent* LegBody = Character ? Character->GetPhysicsBody() : nullptr)
