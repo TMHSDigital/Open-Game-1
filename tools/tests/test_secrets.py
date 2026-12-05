@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+import og.secrets as og_secrets
 from og.secrets import PRAGMA, scan_image, scan_paths, scan_text
 
 TOOLS = Path(__file__).resolve().parents[1]
@@ -460,9 +461,9 @@ def test_public_and_ordinary_steam_text_is_not_flagged(line):
 def test_local_values_are_flagged_in_any_form(monkeypatch):
     from og import secrets
     monkeypatch.setenv("STEAM_BUILD_ACCOUNT", "zq" + "localacct")
-    monkeypatch.setattr(secrets, "_local_rx", None)
+    monkeypatch.setattr(og_secrets, "_local_rx", None)
     found = scan_text("uploaded by zq" + "localacct yesterday", "docs/x.md")
-    monkeypatch.setattr(secrets, "_local_rx", None)
+    monkeypatch.setattr(og_secrets, "_local_rx", None)
     assert [f.rule for f in found] == ["steam-local-value"]
     assert "localacct" not in found[0].excerpt_redacted
 
@@ -503,3 +504,19 @@ def test_png_text_chunk_after_the_image_data_is_scanned(tmp_path):
     late = tmp_path / "late.png"
     late.write_bytes(data[:iend] + chunk + data[iend:])
     assert "private-email" in {f.rule for f in scan_image(late)}
+
+
+def test_flags_this_accounts_home_path_in_a_binary_asset(monkeypatch):
+    # An FBX records the .blend it came from; one saved in the temp folder names the account
+    # (found in session 2026-12-05-02). Only this machine's own account is flagged: a third-party
+    # pack carries its author's paths, which name nobody here.
+    monkeypatch.setattr(og_secrets, "_home_rx", None)
+    monkeypatch.setattr(og_secrets, "_account_name", lambda: "alexq")
+    data = b"\x00\x01Kaydara FBX\x00" + rb"C:\Users\alexq\AppData\Local\Temp\x.blend" + b"\x00\x02"
+    found = og_secrets._scan_blob("Art/Weapon/SM_Weapon_X.fbx", data)
+    assert [f.rule for f in found] == ["home-path"]
+    assert "alexq" not in found[0].excerpt_redacted
+    other = b"\x00" + rb"C:\Users\someone-else\Desktop\pack.blend" + b"\x00"
+    assert og_secrets._scan_blob("Art/ThirdParty/Pack/Original.fbx", other) == []
+    unix = "/home/alexq/projects/x.blend"
+    assert [f.rule for f in og_secrets.scan_text(unix, "notes.md")] == ["home-path"]

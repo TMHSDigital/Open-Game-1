@@ -126,7 +126,10 @@ def build(folder, name):
     # The striking part's radius: half its widest cross-section, at least 3 cm.
     part = [v for v in vs if v.x * 100.0 >= start]
     radius = max(3.0, 50.0 * max(max(v.y for v in part) - min(v.y for v in part), max(v.z for v in part) - min(v.z for v in part)))
-    blend = Path(bpy.app.tempdir) / f"SM_Weapon_{name}.blend"
+    # The working file goes in the repo's _scratch, not the system temp folder: the FBX records the
+    # path of the .blend it came from, and a temp path names the user's account.
+    blend = REPO / "_scratch" / "weapons" / f"SM_Weapon_{name}.blend"
+    blend.parent.mkdir(parents=True, exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=str(blend))
     fbx = HERE / folder / f"SM_Weapon_{name}.fbx"
     cmd = [bpy.app.binary_path, "-b", str(blend), "--factory-startup", "--python-exit-code", "1",

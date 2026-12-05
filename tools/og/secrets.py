@@ -128,6 +128,30 @@ def _local_value_rules() -> list:
     return _local_rx
 
 
+_home_rx: "re.Pattern | None" = None
+
+
+def _account_name() -> str:
+    """This machine's account name, as it appears in its home folder's path."""
+    try:
+        return Path.home().name
+    except (RuntimeError, OSError):
+        return os.environ.get("USERNAME") or os.environ.get("USER") or ""
+
+
+def _home_path_rule():
+    """A home folder path naming this machine's own account (C:\\Users\\<name>, /home/<name>,
+    /Users/<name>): a tool that writes the path of a temp or working file into an asset (an FBX
+    records the .blend it came from) publishes the account name. Only this account: a third-party
+    asset carries its author's paths, which name nobody here."""
+    global _home_rx
+    if _home_rx is None:
+        name = _account_name()
+        _home_rx = (re.compile(r"(?:[\\/](?:Users|home)[\\/]+)(?P<s>" + re.escape(name) + r")(?![A-Za-z0-9_.-])", re.I)
+                    if len(name) >= 3 else False)
+    return _home_rx or None
+
+
 def _spans(line: str, emails: bool = True):
     """Yield (rule, start, end) for every secret span on a line."""
     for rule, rx in RULES:
@@ -136,6 +160,10 @@ def _spans(line: str, emails: bool = True):
     for rx in _local_value_rules():
         for m in rx.finditer(line):
             yield "steam-local-value", m.start("s"), m.end("s")
+    home = _home_path_rule()
+    if home is not None:
+        for m in home.finditer(line):
+            yield "home-path", m.start("s"), m.end("s")
     if not emails:
         return
     for m in EMAIL_RE.finditer(line):
