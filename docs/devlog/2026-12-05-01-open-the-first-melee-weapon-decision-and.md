@@ -13,7 +13,7 @@ clip: null
 
 ## Narrative
 
-<!-- narrative -->
+Fighters have been bare-handed by design until weapons arrive. Decisions 0019 and 0020 put off a weapon because the duel had no choices yet. With several attacks, stamina, two guards and bruising now in, the question came back as OD-027 (Issue #100). The owner chose a blunt one-handed weapon for the next block (decision 0028). Its hits land as bruising, so it needs no cutting or gore work. Bladed and two-handed weapons wait for later blocks. The models come from the CC0 3dmodelscc0 Melee Weapons Pack. Its licence was confirmed on the source listing, and the original archive was downloaded from there. To keep the public repository small, only six weapons were imported, with their source FBX and textures under `Art/ThirdParty/MeleeWeaponsPack/`: nail bat, rusty pipe, hammer, crowbar, tire iron and police baton. That is about 60 MB of the pack's 200 MB, with a ledger row and credits. Nothing in the game changed this session. Next is planning the weapon block: choose the first of the six, take it through the Blender export with its pivot at the grip, then add a hand socket, a swing motion and hit detection along the weapon.
 
 ## Changes
 
