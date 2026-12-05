@@ -884,7 +884,7 @@ TSharedRef<SWidget> SCSPauseScreen::BuildRunTab()
 				})
 				.OnValueCommitted_Lambda([WeakStore]
 				{
-					if (const UCSRunStore* S = WeakStore.Get())
+					if (UCSRunStore* S = WeakStore.Get())
 					{
 						S->SaveDraft();
 					}

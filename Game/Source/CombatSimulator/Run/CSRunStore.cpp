@@ -35,15 +35,20 @@ void UCSRunStore::Initialize(FSubsystemCollectionBase& Collection)
 		}
 	}
 	const FString Path = GetFilePath();
-	if (!bUseFile || !IFileManager::Get().FileExists(*Path))
+	if (!bUseFile)
 	{
 		return;
 	}
 	FString Json;
 	TArray<FString> Notes;
 	FCSRunSetup Loaded;
-	if (!FFileHelper::LoadFileToString(Json, *Path))
+	bool bExists = false;
+	if (!CSRunFiles::LoadText(Path, Json, bExists))
 	{
+		if (!bExists)
+		{
+			return;
+		}
 		LastLoadNote = TEXT("the saved run setup could not be read; using the defaults");
 	}
 	else if (!FCSRunSetup::FromJson(Json, Loaded, Notes))
@@ -105,6 +110,10 @@ bool UCSRunStore::SetDraftValue(FName Key, float Value, bool bSave)
 	{
 		SaveDraft();
 	}
+	else
+	{
+		bDraftUnsaved = true;
+	}
 	return true;
 }
 
@@ -115,16 +124,29 @@ void UCSRunStore::SetDraftMap(const FString& Map, bool bSave)
 	{
 		SaveDraft();
 	}
+	else
+	{
+		bDraftUnsaved = true;
+	}
 }
 
-void UCSRunStore::SaveDraft() const
+void UCSRunStore::SaveDraftIfChanged()
 {
+	if (bDraftUnsaved)
+	{
+		SaveDraft();
+	}
+}
+
+void UCSRunStore::SaveDraft()
+{
+	bDraftUnsaved = false;
 	if (!bUseFile)
 	{
 		return;
 	}
 	const FString Path = GetFilePath();
-	if (!FFileHelper::SaveStringToFile(Draft.ToJson(), *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+	if (!CSRunFiles::SaveTextAtomically(Draft.ToJson(), Path))
 	{
 		UE_LOG(LogCombatSimulator, Warning, TEXT("UCSRunStore: could not write %s; the setup stays in use for this session"), *Path);
 	}

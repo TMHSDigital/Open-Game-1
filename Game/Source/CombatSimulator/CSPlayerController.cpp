@@ -18,6 +18,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "InputAction.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Run/CSRunStore.h"
 #include "UI/SCSPauseScreen.h"
 #include "Widgets/SWeakWidget.h"
 
@@ -145,6 +146,11 @@ void ACSPlayerController::SetPauseScreenOpen(bool bOpen)
 	if (!bOpen)
 	{
 		UCSGameSettings::Get()->SaveIfChanged();
+		// A run setup change the screen did not commit (closed mid-drag) is kept too (issue #105).
+		if (UCSRunStore* Store = UCSRunStore::Get(this))
+		{
+			Store->SaveDraftIfChanged();
+		}
 	}
 	SetShowMouseCursor(bOpen);
 	ShowPauseScreen(bOpen);
