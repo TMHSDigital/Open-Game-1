@@ -372,6 +372,14 @@ def block_loop():
 # the planted foot slides back at the ground speed while the other swings forward.
 SHUFFLE_STRIDE = 30.0
 SHUFFLE_FRAMES = 12
+# Share of the cycle each foot is in the air; it is planted, sliding back the stride, for the rest.
+SHUFFLE_SWING = 0.36
+
+
+def shuffle_stride_cm_s(stride, fps, frames, swing):
+    """The ground speed (cm/s) at which a shuffle's planted foot stays still: it slides back the whole
+    stride while planted, which is the (1 - swing) share of the cycle, not all of it (issue #129)."""
+    return stride * fps / (frames * (1.0 - swing))
 
 
 def shuffle_loop():
@@ -387,8 +395,8 @@ def shuffle_loop():
     keys = []
     for f in range(SHUFFLE_FRAMES + 1):
         phase = f / SHUFFLE_FRAMES
-        lead, lead_up = foot(phase, 0.0, 0.36)
-        rear, rear_up = foot(phase, 0.4, 0.36)
+        lead, lead_up = foot(phase, 0.0, SHUFFLE_SWING)
+        rear, rear_up = foot(phase, 0.4, SHUFFLE_SWING)
         keys.append((f, stance(
             pelvis=V(0.0, 1.5, -5.5 - 0.8 * abs(math.sin(2.0 * math.pi * phase))),
             ankle_l=V(15.0, -18.0 + lead, 7.5 + lead_up), ankle_r=V(-15.0, 20.0 + rear, 7.5 + rear_up),
@@ -409,8 +417,8 @@ def side_shuffle_loop():
     keys = []
     for f in range(SHUFFLE_FRAMES + 1):
         phase = f / SHUFFLE_FRAMES
-        right, right_up = foot(phase, 0.0, 0.36)
-        left, left_up = foot(phase, 0.4, 0.36)
+        right, right_up = foot(phase, 0.0, SHUFFLE_SWING)
+        left, left_up = foot(phase, 0.4, SHUFFLE_SWING)
         # Moving right is -X: a planted foot slides toward +X (behind the motion).
         keys.append((f, stance(
             pelvis=V(0.0, 1.5, -5.5 - 0.8 * abs(math.sin(2.0 * math.pi * phase))),
@@ -750,7 +758,7 @@ def build(arm, only, keyframed=False):
             "frames": last + 1, "seconds": round(last / FPS, 4),
             "active": None if active is None else {"start": round(active[0] / FPS, 4), "end": round(active[1] / FPS, 4)},
             "loop": active is None,
-            "stride_cm_s": round(SHUFFLE_STRIDE * FPS / SHUFFLE_FRAMES, 2) if name in ("A_Stance_Shuffle", "A_Stance_ShuffleSide") else 0.0,
+            "stride_cm_s": round(shuffle_stride_cm_s(SHUFFLE_STRIDE, FPS, SHUFFLE_FRAMES, SHUFFLE_SWING), 2) if name in ("A_Stance_Shuffle", "A_Stance_ShuffleSide") else 0.0,
             "checks": checks(rig, name, keys, active),
             "keys_sha1": digest.hexdigest(),
         }
@@ -862,19 +870,39 @@ def changed_clips(previous, meta, have_fbx, export_all=False):
             if export_all or not have_fbx(n) or previous.get(n, {}).get("keys_sha1") != meta[n]["keys_sha1"]]
 
 
-def merge_meta(previous, meta, only):
-    """The strikes.json to write. A build of every clip replaces it; an --only build updates just the
-    clips it built, so the other clips keep their entries (active window, stride) and their order."""
+def merge_meta(previous, meta, only, known=None):
+    """The strikes.json to write. An --only build updates just the clips it built, so the other clips
+    keep their entries (active window, stride) and their order. A build of every clip replaces it,
+    except that clips in known it did not build keep their entries: a --keyframed build makes no
+    weapon swings (they come only from capture) and must not drop them (issue #130). Names not in
+    known (retired clips) are dropped."""
     if not only:
-        return meta
+        merged = dict(meta)
+        for name, entry in previous.items():
+            if known is not None and name in known and name not in merged:
+                merged[name] = entry
+        return merged
     merged = dict(previous)
     merged.update(meta)
     return merged
 
 
+def unknown_clips(only, known):
+    """The --only names that are no clip of this script, sorted: a typo would otherwise build nothing."""
+    return sorted(set(only or ()) - set(known))
+
+
+def known_clips():
+    """Every clip this script can build: the keyed ones and the captured ones."""
+    return set(CLIPS) | {clip for clip, _ in MOCAP_CLIPS}
+
+
 def main():
     args = parse_args()
     only = set(args.only.split(",")) if args.only else None
+    unknown = unknown_clips(only, known_clips())
+    if unknown:
+        raise SystemExit(f"STRIKES: no clip named {', '.join(unknown)}; known: {', '.join(sorted(known_clips()))}")
     arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
     for o in bpy.data.objects:
         if o.type == "MESH":
@@ -900,7 +928,7 @@ def main():
         if name not in todo:
             print(f"STRIKES {name}: unchanged, FBX not rewritten")
     export(blend, out_dir, todo)
-    table.write_text(json.dumps(merge_meta(previous, meta, only), indent=2) + "\n", encoding="utf-8")
+    table.write_text(json.dumps(merge_meta(previous, meta, only, known_clips()), indent=2) + "\n", encoding="utf-8")
     if args.render:
         weapon = load_weapon(Path(args.weapon).resolve()) if args.weapon else None
         render(arm, Path(args.render).resolve(), only, weapon)
