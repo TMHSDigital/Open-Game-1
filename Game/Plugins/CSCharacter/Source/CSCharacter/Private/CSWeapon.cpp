@@ -290,8 +290,12 @@ void ACSWeapon::CheckClearOfHolder()
 	const ACSCharacter* From = ClearingFrom.Get();
 	const UCapsuleComponent* Capsule = From ? From->GetCapsuleComponent() : nullptr;
 	const bool bTimedOut = !World || World->GetTimeSeconds() - ClearingSince > ClearHolderMaxSeconds;
+	const FBox Box = MeshComponent->Bounds.GetBox();
+	// Clear of the capsule and of the posed body (a wide stance puts the feet outside the capsule).
+	const USkeletalMeshComponent* Body = From ? From->GetMesh() : nullptr;
+	const bool bClearOfBody = !Body || !Box.ExpandBy(5.f).Intersect(Body->Bounds.GetBox());
 	if (State != ECSWeaponState::Loose || !Capsule || bTimedOut
-		|| IsClearOf(MeshComponent->Bounds.GetBox(), Capsule->GetComponentLocation(), Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight(), 10.f))
+		|| (bClearOfBody && IsClearOf(Box, Capsule->GetComponentLocation(), Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight(), 10.f)))
 	{
 		RestoreBodyCollision();
 	}

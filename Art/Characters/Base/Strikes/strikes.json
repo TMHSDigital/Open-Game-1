@@ -1,12 +1,12 @@
 {
   "A_Stance_Idle": {
-    "frames": 22,
-    "seconds": 0.7,
+    "frames": 25,
+    "seconds": 0.8,
     "active": null,
     "loop": true,
-    "stride_cm_s": 9.41,
+    "stride_cm_s": 7.96,
     "checks": {},
-    "keys_sha1": "55daa733a3c77770dbbbf64236daba1f6f72a628"
+    "keys_sha1": "0b16aca391501a507990325fcd29b462ffd5ac2f"
   },
   "A_Stance_ShuffleSide": {
     "frames": 19,

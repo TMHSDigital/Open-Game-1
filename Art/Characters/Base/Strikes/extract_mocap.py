@@ -250,7 +250,7 @@ LOOPS = {
 GUARD_LOOPS = {
     # name: (take, first, last, align): the builder turns the loop so the hips sit at the stance's
     # angle ("stance"), or so the travel goes toward the opponent ("forward") or to the right ("right").
-    "guard": ("14_03", 288, 372, "stance"),
+    "guard": ("14_03", 2232, 2328, "stance"),  # the calmest guard: the feet move under 7 cm
     "shuffle": ("14_03", 108, 180, "forward"),
     "side": ("14_02", 384, 456, "right"),
 }
