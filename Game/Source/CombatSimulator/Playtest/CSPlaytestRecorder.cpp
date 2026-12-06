@@ -49,9 +49,28 @@ bool FCSPlaytestRecorder::Start(const FString& InDir)
 	}
 	const UGameEngine* GameEngine = Cast<UGameEngine>(GEngine);
 	TSharedPtr<FSceneViewport> Viewport = GameEngine ? GameEngine->SceneViewport : nullptr;
-	if (!Viewport.IsValid() || Viewport->GetSize().X <= 0 || Viewport->GetSize().Y <= 0)
+	if (!GameEngine)
 	{
-		UE_LOG(LogCombatSimulator, Warning, TEXT("FCSPlaytestRecorder: no game viewport to record (only the game, -game, can record itself)"));
+		Problem = TEXT("not the game engine (only the game, -game, can record itself)");
+	}
+	else if (!Viewport.IsValid())
+	{
+		Problem = TEXT("the game has no scene viewport yet");
+	}
+	else if (Viewport->GetSize().X <= 0 || Viewport->GetSize().Y <= 0)
+	{
+		Problem = FString::Printf(TEXT("the game viewport is %dx%d"), Viewport->GetSize().X, Viewport->GetSize().Y);
+	}
+	else if (!Viewport->GetViewportWidget().IsValid())
+	{
+		Problem = TEXT("the game viewport has no widget to read back");
+	}
+	else
+	{
+		Problem.Reset();
+	}
+	if (!Problem.IsEmpty())
+	{
 		return false;
 	}
 	Dir = FPaths::ConvertRelativePathToFull(InDir);

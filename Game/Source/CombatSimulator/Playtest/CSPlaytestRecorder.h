@@ -26,7 +26,7 @@ class COMBATSIMULATOR_API FCSPlaytestRecorder
 public:
 	~FCSPlaytestRecorder();
 
-	/** Starts recording into Dir (made if missing). False, with a warning, when there is no game window to read back. */
+	/** Starts recording into Dir (made if missing). False when there is no game window to read back yet (GetProblem says why). */
 	bool Start(const FString& InDir);
 
 	/** Asks for the frame being made now and writes the frames that are ready. Once a frame, on the game thread. */
@@ -36,6 +36,9 @@ public:
 	void Stop();
 
 	bool IsRecording() const { return bRecording; }
+
+	/** Why the last Start failed; empty when it did not. Also written to the play-test's events, since a Shipping game keeps no log. */
+	const FString& GetProblem() const { return Problem; }
 
 	/** Seconds into the recording of the frame being made now (the frames asked for so far over the frame rate). */
 	double GetSeconds() const { return Fps > 0.f ? double(Requested) / Fps : 0.0; }
@@ -51,6 +54,7 @@ private:
 
 	TSharedPtr<FFrameGrabber> Grabber;
 	FString Dir;
+	FString Problem;
 	float Fps = 30.f;
 	int64 Requested = 0;
 	int64 NextToWrite = 0;

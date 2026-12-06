@@ -244,7 +244,10 @@ if ($Engine) {
     $recorded = $events | Where-Object { $_.event -eq 'recorded' } | Select-Object -Last 1
     $frames = Join-Path $EngineDir 'frames'
     if (-not (Test-Path -LiteralPath (Join-Path $frames '000000.jpg'))) {
-        throw "The game recorded no frames ($frames); see its log for FCSPlaytestRecorder."
+        # The game says why in its events (a Shipping game keeps no log).
+        $why = if (-not $recorded) { ': it never tried (no "recorded" event; did -CSPlaytestRecord reach it?)' }
+        elseif ($recorded.PSObject.Properties['data'] -and $recorded.data.PSObject.Properties['problem']) { ": $($recorded.data.problem)" } else { '' }
+        throw "The game recorded no frames ($frames)$why. -Capture Screen records the window from the desktop instead."
     }
     $rate = if ($recorded -and $recorded.PSObject.Properties['data']) { $recorded.data.fps } else { "$Fps" }
     Invoke-Ffmpeg @('-y', '-framerate', $rate, '-i', (Join-Path $frames '%06d.jpg'),

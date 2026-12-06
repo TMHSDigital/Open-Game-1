@@ -165,8 +165,10 @@ private:
 	FDelegateHandle HudHandle;
 	/** Where the game records itself (-CSPlaytestRecord); empty: it does not. */
 	FString RecordDir;
-	/** The game's own recording of the play-test, while there is one. */
+	/** The game's own recording of the play-test, while there is one (made at Begin, started as soon as the window can be read back). */
 	TSharedPtr<FCSPlaytestRecorder> Recorder;
+	/** Frames left to try starting the recorder before giving up (the window may not be ready at Begin). */
+	int32 RecordStartTries = 0;
 	/** Stops the recording and logs what it wrote. */
 	void StopRecording();
 	/** r.MotionBlurQuality before Begin turned it off; put back in EndPlay. */

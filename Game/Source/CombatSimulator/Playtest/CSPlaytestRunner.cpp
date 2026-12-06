@@ -1993,14 +1993,13 @@ void UCSPlaytestRunner::Begin(const TArray<FString>& Scenarios, const FString& I
 		}
 		MotionBlur->Set(0, ECVF_SetByCode);
 	}
-	// The game records itself from here, so the "start" event is at 0 s of the recording.
+	// The game records itself from here when it can, so the "start" event is at 0 s of the
+	// recording; when the window cannot be read back yet, every frame of the warm-up tries again.
 	if (!RecordDir.IsEmpty() && !Recorder.IsValid())
 	{
-		TSharedPtr<FCSPlaytestRecorder> NewRecorder = MakeShared<FCSPlaytestRecorder>();
-		if (NewRecorder->Start(RecordDir))
-		{
-			Recorder = NewRecorder;
-		}
+		Recorder = MakeShared<FCSPlaytestRecorder>();
+		RecordStartTries = 120;
+		Recorder->Start(RecordDir);
 	}
 	Log(TEXT("start"), FString::Join(Scenarios, TEXT(",")), {});
 	UE_LOG(LogCombatSimulator, Log, TEXT("UCSPlaytestRunner: playing %s (%d steps), log %s"), *FString::Join(Scenarios, TEXT(", ")), Steps.Num(), *LogPath);
@@ -2138,6 +2137,12 @@ void UCSPlaytestRunner::StopRecording()
 	{
 		return;
 	}
+	if (!Recorder->IsRecording())
+	{
+		Log(TEXT("recorded"), FString(), {{TEXT("frames"), TEXT("0")}, {TEXT("problem"), Recorder->GetProblem()}});
+		Recorder.Reset();
+		return;
+	}
 	Recorder->Stop();
 	Log(TEXT("recorded"), FString(), {
 		{TEXT("frames"), FString::Printf(TEXT("%lld"), Recorder->GetFramesWritten())},
@@ -2156,6 +2161,15 @@ void UCSPlaytestRunner::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 	// Every frame of the play-test, the warm-up and the pause screen included (the runner ticks while paused).
 	if (Recorder.IsValid())
 	{
+		if (!Recorder->IsRecording() && RecordStartTries > 0)
+		{
+			--RecordStartTries;
+			if (!Recorder->Start(RecordDir) && RecordStartTries == 0)
+			{
+				UE_LOG(LogCombatSimulator, Warning, TEXT("UCSPlaytestRunner: cannot record: %s"), *Recorder->GetProblem());
+				Log(TEXT("note"), FString(), {{TEXT("recording failed"), Recorder->GetProblem()}});
+			}
+		}
 		Recorder->Tick();
 	}
 	if (WarmupSeconds > 0.f)
