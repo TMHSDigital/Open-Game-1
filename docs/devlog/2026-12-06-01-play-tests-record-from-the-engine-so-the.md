@@ -13,7 +13,11 @@ clip: null
 
 ## Narrative
 
-<!-- narrative -->
+Scripted play-tests used to film the game window from the desktop, so the window had to stay on top and uncovered for the whole run and the machine could not be used meanwhile. The game now records itself: a new recorder (`FCSPlaytestRecorder`) reads every frame back from the game's own back buffer and writes it as a JPEG, on a fixed time step (`-Deterministic -fps=30`), with the window rendered off screen and no sound. Every play-test event carries `rec_s`, its time in the recording, and `playtest.ps1` turns the frames into the same clips, contact sheets and summary as before. The whole set of scenarios (95 segments, 46 checks) played and passed this way, recorded without a missed frame, and took 157 s of wall time for 386 s of game. `-Visible` shows the window, and `-Capture Screen` keeps the old desktop capture.
+
+Two things turned up along the way. The run director timed the delay before a run's results on the wall clock, so under a fixed time step it opened after 2.8 s of game time instead of 1 s; it now uses the world's undilated clock, which is the same for a player. In a Shipping package the game viewport is not ready when the play-test begins, so the recorder now retries through the warm-up and, if it still cannot record, writes the reason into the play-test's events, since a Shipping game keeps no log.
+
+Sound was tried and left out. With the engine's non-realtime audio renderer (`-DeterministicAudio`) the recording held every hit sound but at about a quarter of its length, even when stepping the renderer by hand one frame at a time, so the play-test runs with `-nosound` for now; that belongs to issue #146. The release run also hit one failure of `CombatSimulator.CS.Weapons.Holding` in the full suite, which passed five times on its own and on the retry, so it looks order-dependent. The packaged cook also warns that the weapon material `M_Weapon` fails to compile and falls back to the default material. Build 0.1.33 is live on the development branch. Next: the play-test issues filed today (#141 to #147), which can now run without taking over the machine.
 
 ## Changes
 
