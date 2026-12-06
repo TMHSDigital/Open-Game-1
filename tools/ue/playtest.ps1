@@ -7,14 +7,28 @@
 # JSON-lines log, then quits. This script only launches, records and cuts; it sends no keys, so the
 # result does not depend on window focus or on where the mouse is.
 #
-# Needs: ffmpeg on PATH, an unlocked desktop with the game window left uncovered (its rectangle is
-# captured from the screen), and for
-# -Target Editor editor binaries built from the current source (tools/ue/build.ps1).
+# Two ways to record (-Capture):
+#   Engine (default)  the game records itself (FCSPlaytestRecorder, -CSPlaytestRecord): every frame
+#                     it draws is read back from its own back buffer, on a fixed time step
+#                     (-Deterministic -fps). Nothing is taken from the screen, so the game renders off
+#                     screen (no window; -Visible shows one) and the machine can be used while it
+#                     plays; it runs with -nosound, so nothing is heard and the video has no sound.
+#                     The recording is in game time: a slow frame is still 1/fps of the video, so a
+#                     busy machine makes the run longer, not the video wrong. Frame time cannot be
+#                     measured this way.
+#   Screen            the old way: the game window is kept in front and its rectangle recorded from
+#                     the desktop (gdigrab), in real time and without sound. Needs the window
+#                     uncovered for the whole run.
+#
+# Needs: ffmpeg on PATH; for -Target Editor, editor binaries built from the current source
+# (tools/ue/build.ps1); for -Capture Screen, an unlocked desktop.
 #
 # Usage:
 #   pwsh tools/ue/playtest.ps1                          # every scenario, editor binaries
 #   pwsh tools/ue/playtest.ps1 -Scenario punch,stance   # some
 #   pwsh tools/ue/playtest.ps1 -Target Packaged         # the last package (tools/ue/package.ps1)
+#   pwsh tools/ue/playtest.ps1 -Visible                 # show the game window while it records itself
+#   pwsh tools/ue/playtest.ps1 -Capture Screen          # record the screen instead
 #   pwsh tools/ue/playtest.ps1 -List                    # the scenario names
 #
 # Output (default _scratch/playtest/<time>-<scenario>/, gitignored):
@@ -37,7 +51,11 @@ param(
     [int]$Width = 1280,
     [int]$Height = 720,
     [int]$Fps = 30,
-    [int]$TimeoutSeconds = 900,
+    [int]$TimeoutSeconds = 1800,
+    [ValidateSet('Engine', 'Screen')]
+    [string]$Capture = 'Engine',
+    [switch]$Visible,
+    [switch]$KeepFrames,
     [switch]$NoClips,
     [switch]$List
 )
@@ -91,9 +109,19 @@ $OutDir = (Resolve-Path $OutDir).Path
 $EventsPath = Join-Path $OutDir 'events.jsonl'
 $Recording = Join-Path $OutDir 'recording.mp4'
 $FfLog = Join-Path $OutDir 'ffmpeg.log'
+$EngineDir = Join-Path $OutDir 'engine'
+$Engine = $Capture -eq 'Engine'
 
 # ---------------------------------------------------------------- launch
 $gameArgs = @('-windowed', "-ResX=$Width", "-ResY=$Height", "-CSPlaytest=$Scenario", "-CSPlaytestLog=`"$EventsPath`"", '-NoSplash')
+if ($Engine) {
+    # A fixed time step (every frame is 1/fps of the game; -Deterministic is -UseFixedTimeStep
+    # -FixedSeed) and the game's own recording; no sound, no window unless asked for, and no dialog
+    # waiting for a click. Sound in game time (-DeterministicAudio) came out about a quarter of its
+    # length when tried, so it is left out (issue #146).
+    $gameArgs += @('-Deterministic', "-fps=$Fps", '-nosound', "-CSPlaytestRecord=`"$EngineDir`"", '-unattended', '-NoLoadingScreen')
+    if (-not $Visible) { $gameArgs += '-RenderOffScreen' }
+}
 if ($Target -eq 'Editor') {
     Assert-Engine
     Assert-Project
@@ -106,89 +134,133 @@ else {
     Assert-PathExists $exe 'the packaged game (tools/ue/package.ps1)'
     $gameArgs = @($Map) + $gameArgs
 }
-Write-Host "Starting $Target game: scenario '$Scenario' -> $OutDir"
+Write-Host "Starting $Target game: scenario '$Scenario', $(if ($Engine) { "recorded by the game$(if (-not $Visible) { ' off screen' })" } else { 'recorded from the screen' }) -> $OutDir"
+$launched = Get-Date
 $game = Start-Process -FilePath $exe -ArgumentList $gameArgs -PassThru
 
-# The game window: the first window of the process (or a child) with a title.
-$deadline = (Get-Date).AddSeconds(300)
-$window = $null
-while (-not $window -and (Get-Date) -lt $deadline) {
+if ($Engine) {
+    # No window to look for: the game is found by its first event. A package's exe is a stub that
+    # starts the real game and exits at once, so the process to wait for is the newest one with the
+    # project's name when the launched one has gone.
+    $deadline = $launched.AddSeconds(300)
+    while (-not (Test-Path -LiteralPath $EventsPath) -and (Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 500
+        if ($game.HasExited -and -not (Get-Process -Name "$ProjectName*" -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $launched })) {
+            throw "The game exited (code $($game.ExitCode)) before starting the play-test."
+        }
+    }
+    if (-not (Test-Path -LiteralPath $EventsPath)) { throw 'The play-test did not start in 300 s.' }
+    $gameProc = if (-not $game.HasExited) { $game } else {
+        Get-Process -Name "$ProjectName*" -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $launched } |
+            Sort-Object StartTime -Descending | Select-Object -First 1
+    }
+    if ($gameProc -and -not $gameProc.WaitForExit($TimeoutSeconds * 1000)) {
+        Write-Warning "The game did not finish in $TimeoutSeconds s; stopping it."
+        if (-not $gameProc.HasExited) { $gameProc.Kill() }
+    }
+}
+else {
+    # The game window: the first window of the process (or a child) with a title.
+    $deadline = (Get-Date).AddSeconds(300)
+    $window = $null
+    while (-not $window -and (Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 500
+        if ($game.HasExited) { throw "The game exited (code $($game.ExitCode)) before showing a window." }
+        $window = Get-Process -ErrorAction SilentlyContinue |
+            Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -like "$ProjectName*" -and ($_.Id -eq $game.Id -or $_.ProcessName -like "$ProjectName*") } |
+            Select-Object -First 1
+    }
+    if (-not $window) { throw 'The game window did not appear in 300 s.' }
+    $title = $window.MainWindowTitle
+    $hwnd = $window.MainWindowHandle
+    Write-Host "Window '$title'"
+
+    # In front and not minimised: the recording takes what is on the screen in the window's rectangle.
+    [CSPlaytest.Win]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [CSPlaytest.Win]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+    [CSPlaytest.Win]::ShowWindow($hwnd, 9) | Out-Null
+    [CSPlaytest.Win]::SetForegroundWindow($hwnd) | Out-Null
+    # Topmost while it records: anything that opens over it (a notification, another window) would
+    # be recorded in its place. The window closes with the game, so nothing is left topmost.
+    # SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE; HWND_TOPMOST is -1.
+    [CSPlaytest.Win]::SetWindowPos($hwnd, [IntPtr](-1), 0, 0, 0, 0, 0x0013) | Out-Null
+
+    # ---------------------------------------------------------------- record
+    # The game's client area, taken from the screen: gdigrab's own window capture (title=) gets black
+    # frames from a DirectX window, so the rectangle the window covers on the desktop is recorded.
+    Start-Sleep -Milliseconds 800
+    $rect = New-Object CSPlaytest.Win+RECT
+    [CSPlaytest.Win]::GetClientRect($hwnd, [ref]$rect) | Out-Null
+    $origin = New-Object CSPlaytest.Win+POINT
+    [CSPlaytest.Win]::ClientToScreen($hwnd, [ref]$origin) | Out-Null
+    $capW = ($rect.Right - $rect.Left) - (($rect.Right - $rect.Left) % 2)
+    $capH = ($rect.Bottom - $rect.Top) - (($rect.Bottom - $rect.Top) % 2)
+    if ($capW -le 0 -or $capH -le 0) { throw 'The game window has no client area to record (minimised?).' }
+    Write-Host "Recording the client area: ${capW}x$capH at $($origin.X),$($origin.Y)"
+    $psi = [System.Diagnostics.ProcessStartInfo]::new($Ffmpeg)
+    foreach ($a in @('-hide_banner', '-y', '-f', 'gdigrab', '-framerate', "$Fps", '-draw_mouse', '0',
+            '-offset_x', "$($origin.X)", '-offset_y', "$($origin.Y)", '-video_size', "${capW}x$capH", '-i', 'desktop',
+            '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-pix_fmt', 'yuv420p', $Recording)) {
+        $psi.ArgumentList.Add($a)
+    }
+    $psi.RedirectStandardInput = $true
+    $psi.RedirectStandardError = $true
+    $psi.UseShellExecute = $false
+    $ff = [System.Diagnostics.Process]::Start($psi)
+    $errTask = $ff.StandardError.ReadToEndAsync()
+
+    # gdigrab stamps the first frame with the wall clock ("start: <unix seconds>"), which is what the
+    # game's events are timed with. It is read from ffmpeg's log once recording has stopped.
+
+    # ---------------------------------------------------------------- wait for the game
+    # The process that owns the window: for a package the launched exe is a stub that starts the real
+    # game and exits at once, so the launched process is not the one to wait for.
+    $gameProc = [System.Diagnostics.Process]::GetProcessById($window.Id)
+    if (-not $gameProc.WaitForExit($TimeoutSeconds * 1000)) {
+        Write-Warning "The game did not finish in $TimeoutSeconds s; stopping it."
+        if (-not $gameProc.HasExited) { $gameProc.Kill() }
+    }
     Start-Sleep -Milliseconds 500
-    if ($game.HasExited) { throw "The game exited (code $($game.ExitCode)) before showing a window." }
-    $window = Get-Process -ErrorAction SilentlyContinue |
-        Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -like "$ProjectName*" -and ($_.Id -eq $game.Id -or $_.ProcessName -like "$ProjectName*") } |
-        Select-Object -First 1
+    if (-not $ff.HasExited) {
+        $ff.StandardInput.Write('q')
+        $ff.StandardInput.Flush()
+        if (-not $ff.WaitForExit(15000)) { $ff.Kill() }
+    }
+    $ffErr = $errTask.Result
+    Set-Content -LiteralPath $FfLog -Value $ffErr
+    if (-not (Test-Path -LiteralPath $Recording)) { throw "No recording; see $FfLog" }
+    $m = [regex]::Match($ffErr, 'start:\s*([0-9]+\.[0-9]+)')
+    if (-not $m.Success) { throw "Could not read the recording's start time from $FfLog" }
+    $videoStart = [double]$m.Groups[1].Value
 }
-if (-not $window) { throw 'The game window did not appear in 300 s.' }
-$title = $window.MainWindowTitle
-$hwnd = $window.MainWindowHandle
-Write-Host "Window '$title'"
-
-# In front and not minimised: the recording takes what is on the screen in the window's rectangle.
-[CSPlaytest.Win]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [CSPlaytest.Win]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
-[CSPlaytest.Win]::ShowWindow($hwnd, 9) | Out-Null
-[CSPlaytest.Win]::SetForegroundWindow($hwnd) | Out-Null
-# Topmost while it records: anything that opens over it (a notification, another window) would
-# be recorded in its place. The window closes with the game, so nothing is left topmost.
-# SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE; HWND_TOPMOST is -1.
-[CSPlaytest.Win]::SetWindowPos($hwnd, [IntPtr](-1), 0, 0, 0, 0, 0x0013) | Out-Null
-
-# ---------------------------------------------------------------- record
-# The game's client area, taken from the screen: gdigrab's own window capture (title=) gets black
-# frames from a DirectX window, so the rectangle the window covers on the desktop is recorded.
-Start-Sleep -Milliseconds 800
-$rect = New-Object CSPlaytest.Win+RECT
-[CSPlaytest.Win]::GetClientRect($hwnd, [ref]$rect) | Out-Null
-$origin = New-Object CSPlaytest.Win+POINT
-[CSPlaytest.Win]::ClientToScreen($hwnd, [ref]$origin) | Out-Null
-$capW = ($rect.Right - $rect.Left) - (($rect.Right - $rect.Left) % 2)
-$capH = ($rect.Bottom - $rect.Top) - (($rect.Bottom - $rect.Top) % 2)
-if ($capW -le 0 -or $capH -le 0) { throw 'The game window has no client area to record (minimised?).' }
-Write-Host "Recording the client area: ${capW}x$capH at $($origin.X),$($origin.Y)"
-$psi = [System.Diagnostics.ProcessStartInfo]::new($Ffmpeg)
-foreach ($a in @('-hide_banner', '-y', '-f', 'gdigrab', '-framerate', "$Fps", '-draw_mouse', '0',
-        '-offset_x', "$($origin.X)", '-offset_y', "$($origin.Y)", '-video_size', "${capW}x$capH", '-i', 'desktop',
-        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-pix_fmt', 'yuv420p', $Recording)) {
-    $psi.ArgumentList.Add($a)
-}
-$psi.RedirectStandardInput = $true
-$psi.RedirectStandardError = $true
-$psi.UseShellExecute = $false
-$ff = [System.Diagnostics.Process]::Start($psi)
-$errTask = $ff.StandardError.ReadToEndAsync()
-
-# gdigrab stamps the first frame with the wall clock ("start: <unix seconds>"), which is what the
-# game's events are timed with. It is read from ffmpeg's log once recording has stopped.
-
-# ---------------------------------------------------------------- wait for the game
-# The process that owns the window: for a package the launched exe is a stub that starts the real
-# game and exits at once, so the launched process is not the one to wait for.
-$gameProc = [System.Diagnostics.Process]::GetProcessById($window.Id)
-if (-not $gameProc.WaitForExit($TimeoutSeconds * 1000)) {
-    Write-Warning "The game did not finish in $TimeoutSeconds s; stopping it."
-    if (-not $gameProc.HasExited) { $gameProc.Kill() }
-}
-Start-Sleep -Milliseconds 500
-if (-not $ff.HasExited) {
-    $ff.StandardInput.Write('q')
-    $ff.StandardInput.Flush()
-    if (-not $ff.WaitForExit(15000)) { $ff.Kill() }
-}
-$ffErr = $errTask.Result
-Set-Content -LiteralPath $FfLog -Value $ffErr
-if (-not (Test-Path -LiteralPath $Recording)) { throw "No recording; see $FfLog" }
-$m = [regex]::Match($ffErr, 'start:\s*([0-9]+\.[0-9]+)')
-if (-not $m.Success) { throw "Could not read the recording's start time from $FfLog" }
-$videoStart = [double]$m.Groups[1].Value
 
 # ---------------------------------------------------------------- read the events
 if (-not (Test-Path -LiteralPath $EventsPath)) { throw "The game wrote no events ($EventsPath)." }
 $events = Get-Content -LiteralPath $EventsPath | Where-Object { $_.Trim() } | ForEach-Object { $_ | ConvertFrom-Json }
 $ended = [bool]($events | Where-Object { $_.event -eq 'end' })
+
+# ---------------------------------------------------------------- the game's own recording
+$recorded = $null
+if ($Engine) {
+    $recorded = $events | Where-Object { $_.event -eq 'recorded' } | Select-Object -Last 1
+    $frames = Join-Path $EngineDir 'frames'
+    if (-not (Test-Path -LiteralPath (Join-Path $frames '000000.jpg'))) {
+        throw "The game recorded no frames ($frames); see its log for FCSPlaytestRecorder."
+    }
+    $rate = if ($recorded -and $recorded.PSObject.Properties['data']) { $recorded.data.fps } else { "$Fps" }
+    Invoke-Ffmpeg @('-y', '-framerate', $rate, '-i', (Join-Path $frames '%06d.jpg'),
+        '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-pix_fmt', 'yuv420p', $Recording)
+    if (-not $KeepFrames) { Remove-Item -LiteralPath $frames -Recurse -Force }
+}
+# Seconds into the recording of an event: the game's own count when it recorded itself, otherwise
+# the wall clock against the screen recording's start.
+function Get-RecordingTime($Ev) {
+    if ($Engine) { return [math]::Max(0, [double]$Ev.rec_s) }
+    return [math]::Max(0, $Ev.utc_ms / 1000.0 - $videoStart)
+}
 $segments = [System.Collections.Generic.List[object]]::new()
 foreach ($e in $events | Where-Object { $_.event -eq 'segment' }) {
     $result = $events | Where-Object { $_.event -eq 'result' -and $_.index -eq $e.index } | Select-Object -First 1
-    $endMs = if ($result) { $result.utc_ms } else { ($events | Select-Object -Last 1).utc_ms }
+    $endEvent = if ($result) { $result } else { $events | Where-Object { $_.PSObject.Properties['rec_s'] -or -not $Engine } | Select-Object -Last 1 }
     $notes = [ordered]@{}
     if ($result -and $result.PSObject.Properties['data']) {
         foreach ($p in $result.data.PSObject.Properties) { $notes[$p.Name] = $p.Value }
@@ -197,8 +269,8 @@ foreach ($e in $events | Where-Object { $_.event -eq 'segment' }) {
         Index  = [int]$e.index
         Label  = $e.label
         Camera = if ($e.PSObject.Properties['data']) { $e.data.camera } else { '' }
-        Start  = [math]::Max(0, $e.utc_ms / 1000.0 - $videoStart)
-        End    = [math]::Max(0, $endMs / 1000.0 - $videoStart)
+        Start  = Get-RecordingTime $e
+        End    = Get-RecordingTime $endEvent
         Notes  = $notes
         Clip   = ''
         Sheet  = ''
@@ -208,7 +280,8 @@ foreach ($e in $events | Where-Object { $_.event -eq 'segment' }) {
 # ---------------------------------------------------------------- the recording ends with the game
 # The recording runs on for a moment after the game quits and takes whatever was behind its window
 # (a terminal, other apps). It is cut at the game's last event, so only the game is kept.
-$lastT = (($events | Select-Object -Last 1).utc_ms / 1000.0) - $videoStart
+# The game's own recording ends with the game, so only the screen recording is cut.
+$lastT = if ($Engine) { 0 } else { (($events | Select-Object -Last 1).utc_ms / 1000.0) - $videoStart }
 if ($lastT -gt 1) {
     $trimmed = Join-Path $OutDir 'recording-trimmed.mp4'
     Invoke-Ffmpeg @('-y', '-i', $Recording, '-t', $lastT.ToString('0.###', [Globalization.CultureInfo]::InvariantCulture), '-c', 'copy', $trimmed)
@@ -239,7 +312,11 @@ $lines.Add("# Play-test $stamp")
 $lines.Add('')
 $lines.Add("Scenario ``$Scenario``, $Target build, map ``$Map``. $(if ($ended) { 'Played to the end.' } else { 'DID NOT FINISH: the game stopped early or timed out.' })")
 $lines.Add('')
-$lines.Add('Recording: `recording.mp4`. Overview: `overview.png`. Times are seconds into the recording.')
+$how = if ($Engine) {
+    $filled = if ($recorded -and $recorded.PSObject.Properties['data']) { " ($($recorded.data.frames) frames at $($recorded.data.fps) fps, $($recorded.data.filled) filled in)" } else { '' }
+    "Recorded by the game in game time$filled, without sound."
+} else { 'Recorded from the screen in real time, without sound.' }
+$lines.Add("Recording: ``recording.mp4``. Overview: ``overview.png``. Times are seconds into the recording. $how")
 $lines.Add('')
 $lines.Add('| # | Segment | Camera | Time | Results | Clip | Sheet |')
 $lines.Add('|---|---|---|---|---|---|---|')

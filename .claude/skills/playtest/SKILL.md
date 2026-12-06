@@ -15,6 +15,8 @@ pwsh tools/ue/playtest.ps1 -Scenario punch,stance  # some
 pwsh tools/ue/playtest.ps1 -Target Packaged        # the last package from tools/ue/package.ps1
 pwsh tools/ue/playtest.ps1 -List                   # scenario names
 pwsh tools/ue/playtest.ps1 -Scenario gym           # the movement gym (its own map)
+pwsh tools/ue/playtest.ps1 -Visible                 # show the game window while it records itself
+pwsh tools/ue/playtest.ps1 -Capture Screen          # record the window from the desktop (the old way)
 ```
 
 Run it in the background; it prints the summary path at the end. Exit 1 means the game did not play to the end; exit 2 means it did, but one of the game's checks failed (printed as `CHECK FAILED` and listed in the summary).
@@ -22,7 +24,8 @@ Run it in the background; it prints the summary path at the end. Exit 1 means th
 Steps state what must happen with `C.Check(name, ok)`: the block keeps punches off, a 6 m drop knocks the character down, stamina comes back, and so on. Add one wherever a step has an outcome that must not vary. Single punches are not checks, because they still miss now and then (#71); they are listed as missed instead. A play-test never writes the player's run setup or run history.
 
 - **Editor target:** the editor binaries must be built from the current source (`tools/ue/build.ps1`), or the script refuses to start.
-- **Desktop:** it must be unlocked, because the window is captured from the screen. If the machine is locked the recording is black or shows the lock screen; say so instead of reviewing it. The script makes the game window topmost while it records, so other windows do not cover it; a frame showing anything other than the game still means something went wrong, and it must not be shared.
+- **Recording:** the game records itself (`FCSPlaytestRecorder`, `Game/Source/CombatSimulator/Playtest/`): every frame it draws, read back from its own back buffer, on a fixed time step (`-Deterministic -fps=30`). It renders off screen and runs with `-nosound`, so nothing is heard and the clips have no sound (sound in game time came out a quarter of its length when tried, #146), and the owner can use the machine while it plays: no focus, no uncovered window, nothing taken from the screen. The video is in game time, so a busy machine makes the run longer, not the clips worse; for the same reason it cannot measure frame time. The summary says how many frames were written, how many were filled in (frames the grabber missed, copied from the one before).
+- **Screen capture:** `-Capture Screen` records the window's area of the desktop instead, in real time and without sound. Then the desktop must be unlocked and the window uncovered (the script makes it topmost); a frame showing anything other than the game means something went wrong, and it must not be shared.
 
 ## Scenarios
 

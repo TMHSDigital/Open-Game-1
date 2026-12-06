@@ -106,8 +106,8 @@ public:
 	FCSRunStateChanged OnStateChanged;
 
 	/**
-	 * Real seconds between the end of a run and its results opening: the player may still be
-	 * clicking (an attack), and the clicks would land on the results.
+	 * Real seconds (the world's undilated clock) between the end of a run and its results opening:
+	 * the player may still be clicking (an attack), and the clicks would land on the results.
 	 */
 	UPROPERTY(EditAnywhere, Category = "CS|Runs", meta = (ClampMin = "0", Units = "s"))
 	float ResultsDelaySeconds = 1.f;
@@ -145,8 +145,10 @@ private:
 	FCSRunSetup Setup;
 	FCSRunStats Stats;
 	bool bHasSetup = false;
-	/** Real time the results open; 0 when none are waiting. */
+	/** Real time (NowRealSeconds) the results open; 0 when none are waiting. */
 	double ResultsAt = 0.0;
+	/** The world's undilated clock (UWorld::GetRealTimeSeconds). */
+	double NowRealSeconds() const;
 	/** A run carried over from another map, started on the first tick (the player exists by then). */
 	bool bCheckPending = true;
 

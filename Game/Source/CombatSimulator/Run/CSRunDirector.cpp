@@ -189,7 +189,7 @@ void UCSRunDirector::EndRun(ECSRunEnd Reason)
 	}
 	else
 	{
-		ResultsAt = FPlatformTime::Seconds() + ResultsDelaySeconds;
+		ResultsAt = NowRealSeconds() + ResultsDelaySeconds;
 	}
 }
 
@@ -233,10 +233,19 @@ void UCSRunDirector::RemoveLaunchers()
 	Launchers.Reset();
 }
 
+double UCSRunDirector::NowRealSeconds() const
+{
+	// The world's undilated clock: like the wall clock, a hit pause does not stretch it, but it
+	// advances by the game's frames, so a fixed time step (a play-test recording itself) keeps the
+	// delay the player gets.
+	const UWorld* World = GetWorld();
+	return World ? World->GetRealTimeSeconds() : FPlatformTime::Seconds();
+}
+
 void UCSRunDirector::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
-	if (ResultsAt > 0.0 && FPlatformTime::Seconds() >= ResultsAt)
+	if (ResultsAt > 0.0 && NowRealSeconds() >= ResultsAt)
 	{
 		ResultsAt = 0.0;
 		// Only for the run that ended: started again or left in the meantime, there is nothing to show.

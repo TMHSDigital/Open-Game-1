@@ -1,4 +1,5 @@
 #include "CSPlaytestRunner.h"
+#include "CSPlaytestRecorder.h"
 #include "CSWeapon.h"
 #include "CSWeaponComponent.h"
 
@@ -480,7 +481,9 @@ namespace CSPlaytestScenarios
 			Step.OnStart = [OpenedAt, EndedAt](const FCtx& C)
 			{
 				*OpenedAt = -1.0;
-				*EndedAt = FPlatformTime::Seconds();
+				// The world's clock, not the wall clock: with a fixed time step a frame takes as long as
+				// the machine needs, and the delay that matters is the game's.
+				*EndedAt = C.World ? C.World->GetRealTimeSeconds() : 0.0;
 				if (UCSRunDirector* Director = C.Mode ? C.Mode->GetRunDirector() : nullptr)
 				{
 					Director->EndRun(ECSRunEnd::Manual);
@@ -489,9 +492,9 @@ namespace CSPlaytestScenarios
 			Step.OnTick = [OpenedAt, EndedAt](const FCtx& C, float Time, float)
 			{
 				const ACSPlayerController* PC = Cast<ACSPlayerController>(C.Controller);
-				if (PC && PC->IsPauseScreenOpen() && *OpenedAt < 0.0)
+				if (PC && C.World && PC->IsPauseScreenOpen() && *OpenedAt < 0.0)
 				{
-					*OpenedAt = FPlatformTime::Seconds() - *EndedAt;
+					*OpenedAt = C.World->GetRealTimeSeconds() - *EndedAt;
 					C.Note(TEXT("results opened after s"), float(*OpenedAt));
 				}
 			};
@@ -1841,7 +1844,7 @@ TArray<FString> UCSPlaytestRunner::ParseScenarios(const FString& Value, TArray<F
 	return Out;
 }
 
-FString UCSPlaytestRunner::MakeEventLine(const FString& Event, int32 Index, const FString& Label, const TMap<FString, FString>& Data, double RealSeconds)
+FString UCSPlaytestRunner::MakeEventLine(const FString& Event, int32 Index, const FString& Label, const TMap<FString, FString>& Data, double RealSeconds, double RecordSeconds)
 {
 	// JSON strings: only the backslash, the quote and control characters are escaped (FString's
 	// own escaping also escapes the apostrophe, which JSON does not allow).
@@ -1872,6 +1875,10 @@ FString UCSPlaytestRunner::MakeEventLine(const FString& Event, int32 Index, cons
 	};
 	FString Line = FString::Printf(TEXT("{\"event\":%s,\"utc_ms\":%lld,\"t\":%.3f"), *Quote(Event),
 		int64(FDateTime::UtcNow().ToUnixTimestampDecimal() * 1000.0), RealSeconds);
+	if (RecordSeconds >= 0.0)
+	{
+		Line += FString::Printf(TEXT(",\"rec_s\":%.4f"), RecordSeconds);
+	}
 	if (Index >= 0)
 	{
 		Line += FString::Printf(TEXT(",\"index\":%d"), Index);
@@ -1916,6 +1923,7 @@ void UCSPlaytestRunner::BeginPlay()
 	{
 		Path = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Playtest"), TEXT("events.jsonl"));
 	}
+	FParse::Value(FCommandLine::Get(), TEXT("CSPlaytestRecord="), RecordDir, false);
 	Begin(Scenarios, Path, true);
 }
 
@@ -1985,12 +1993,22 @@ void UCSPlaytestRunner::Begin(const TArray<FString>& Scenarios, const FString& I
 		}
 		MotionBlur->Set(0, ECVF_SetByCode);
 	}
+	// The game records itself from here, so the "start" event is at 0 s of the recording.
+	if (!RecordDir.IsEmpty() && !Recorder.IsValid())
+	{
+		TSharedPtr<FCSPlaytestRecorder> NewRecorder = MakeShared<FCSPlaytestRecorder>();
+		if (NewRecorder->Start(RecordDir))
+		{
+			Recorder = NewRecorder;
+		}
+	}
 	Log(TEXT("start"), FString::Join(Scenarios, TEXT(",")), {});
 	UE_LOG(LogCombatSimulator, Log, TEXT("UCSPlaytestRunner: playing %s (%d steps), log %s"), *FString::Join(Scenarios, TEXT(", ")), Steps.Num(), *LogPath);
 }
 
 void UCSPlaytestRunner::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	StopRecording();
 	AHUD::OnHUDPostRender.Remove(HudHandle);
 	HudHandle.Reset();
 	if (ReviewCamera)
@@ -2022,7 +2040,8 @@ FCSPlaytestContext UCSPlaytestRunner::MakeContext() const
 void UCSPlaytestRunner::Log(const FString& Event, const FString& Label, const TMap<FString, FString>& Data)
 {
 	const int32 Index = Event == TEXT("segment") || Event == TEXT("result") ? SegmentIndex : -1;
-	const FString Line = MakeEventLine(Event, Index, Label, Data, FPlatformTime::Seconds() - StartRealSeconds);
+	const double RecordSeconds = Recorder.IsValid() && Recorder->IsRecording() ? Recorder->GetSeconds() : -1.0;
+	const FString Line = MakeEventLine(Event, Index, Label, Data, FPlatformTime::Seconds() - StartRealSeconds, RecordSeconds);
 	LogLines.Add(Line);
 	if (!LogPath.IsEmpty())
 	{
@@ -2098,6 +2117,7 @@ void UCSPlaytestRunner::Finish()
 {
 	bRunning = false;
 	Log(TEXT("end"), FString(), {});
+	StopRecording();
 	SetComponentTickEnabled(false);
 	UWorld* World = GetWorld();
 	APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
@@ -2112,12 +2132,31 @@ void UCSPlaytestRunner::Finish()
 	}
 }
 
+void UCSPlaytestRunner::StopRecording()
+{
+	if (!Recorder.IsValid())
+	{
+		return;
+	}
+	Recorder->Stop();
+	Log(TEXT("recorded"), FString(), {
+		{TEXT("frames"), FString::Printf(TEXT("%lld"), Recorder->GetFramesWritten())},
+		{TEXT("filled"), FString::Printf(TEXT("%lld"), Recorder->GetFramesFilled())},
+		{TEXT("fps"), FString::Printf(TEXT("%.3f"), Recorder->GetFps())}});
+	Recorder.Reset();
+}
+
 void UCSPlaytestRunner::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	if (!bRunning)
 	{
 		return;
+	}
+	// Every frame of the play-test, the warm-up and the pause screen included (the runner ticks while paused).
+	if (Recorder.IsValid())
+	{
+		Recorder->Tick();
 	}
 	if (WarmupSeconds > 0.f)
 	{

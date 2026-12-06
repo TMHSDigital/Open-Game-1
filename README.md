@@ -47,7 +47,7 @@ It is an early prototype, made by one developer, and every design decision, work
 | **Engine** | Unreal Engine 5.8, C++ project in [`Game/`](Game/): a start plane, a movement gym and a capture stage |
 | **Latest block** | [Decision 0031](docs/decisions/0031-strikes-and-locomotion-are-full-body-cmu-retargets.md): strikes and locomotion become full-body CMU retargets; [0030](docs/decisions/0030-a-weapon-spawn-menu-puts-any-weapon-in-the-player-s-hand.md): a weapon spawn menu |
 | **Steam** | Build 0.1.32 is live on the private development branch; build 0.1.23 is live on the default branch (promoted 2026-11-29 UTC); the game is not publicly available yet ([setup checklist](docs/steam/SETUP-CHECKLIST.md), [build history](https://tmhsdigital.github.io/Open-Game-1/builds.html)) |
-| **Latest devlog** | [A captured front kick, and planted feet in captured strikes](docs/devlog/2026-12-05-06-a-captured-lead-hook-and-kick-decision-0.md) |
+| **Latest devlog** | [Play-tests record from the engine, so the window can be covered](docs/devlog/2026-12-06-01-play-tests-record-from-the-engine-so-the.md) |
 
 ## In the build
 
@@ -130,7 +130,7 @@ The details, step by step: [`docs/WORKFLOWS.md`](docs/WORKFLOWS.md). The tools b
 | [Unreal Engine 5.8](https://www.unrealengine.com/) and Unreal MCP | The game, automation tests, fixed-camera captures |
 | [Blender](https://www.blender.org/) with [Blender-Developer-Tools](https://github.com/TMHSDigital/Blender-Developer-Tools) | Models and the Blender to Unreal export pipeline |
 | [screencast-mcp](https://github.com/TMHSDigital/screencast-mcp) | Session recordings, contact sheets, redaction, frame-by-frame review of play-tests |
-| [ffmpeg](https://ffmpeg.org/) | Recording and cutting the scripted play-tests (`tools/ue/playtest.ps1`) |
+| [ffmpeg](https://ffmpeg.org/) | Encoding and cutting the scripted play-tests, which the game records itself (`tools/ue/playtest.ps1`) |
 | [steam-mcp](https://github.com/TMHSDigital/steam-mcp) and steamcmd | Steam branch and build checks, SteamPipe uploads |
 | [Free-Game-Dev-Assets](https://github.com/TMHSDigital/Free-Game-Dev-Assets) | Finding free, commercially usable assets |
 | `og` (in [`tools/og/`](tools/og/)) | Secrets scan, asset ledger, decisions, sessions, the devlog site |

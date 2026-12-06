@@ -192,7 +192,18 @@ bool FCSOverhaulPlaytestPartsTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("label"), Object->GetStringField(TEXT("label")), FString(TEXT("the player's punch \"hard\"")));
 		TestTrue(TEXT("utc_ms is a recent time"), Object->GetNumberField(TEXT("utc_ms")) > 1.7e12);
 		TestEqual(TEXT("data"), Object->GetObjectField(TEXT("data"))->GetStringField(TEXT("punches")), FString(TEXT("1 of 1 landed")));
+		TestFalse(TEXT("No rec_s without a recording"), Object->HasField(TEXT("rec_s")));
 	}
+
+	// With the game recording itself, every event says where in the recording it is.
+	const FString Recorded = UCSPlaytestRunner::MakeEventLine(TEXT("segment"), 1, TEXT("jab"), {}, 3.0, 7.25);
+	TSharedPtr<FJsonObject> RecordedObject;
+	TestTrue(TEXT("A recorded event line is JSON"), FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Recorded), RecordedObject) && RecordedObject.IsValid());
+	if (RecordedObject.IsValid())
+	{
+		TestEqual(TEXT("rec_s"), RecordedObject->GetNumberField(TEXT("rec_s")), 7.25);
+	}
+
 	return true;
 }
 

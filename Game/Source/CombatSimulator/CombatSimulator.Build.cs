@@ -27,6 +27,16 @@ public class CombatSimulator : ModuleRules
 			"ApplicationCore"
 		});
 
+		// The play-test records itself (Playtest/CSPlaytestRecorder.cpp): the window's frames read back
+		// (MovieSceneCapture's FFrameGrabber) and written as JPEG on the image write queue.
+		PrivateDependencyModuleNames.AddRange(new string[] {
+			"MovieSceneCapture",
+			"ImageWriteQueue",
+			"ImageWrapper",
+			"ImageCore",
+			"RenderCore"
+		});
+
 		// The map tests play the real maps in PIE and read the packaging settings (CSMapTests.cpp).
 		// Editor builds only: a packaged game never links these.
 		if (Target.bBuildEditor)

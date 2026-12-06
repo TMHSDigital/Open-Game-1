@@ -5,6 +5,7 @@
 #include "CSPlaytestRunner.generated.h"
 
 class ACameraActor;
+class FCSPlaytestRecorder;
 class ACSCharacter;
 class ACSGameMode;
 class ACSTargetDummy;
@@ -88,6 +89,9 @@ struct COMBATSIMULATOR_API FCSPlaytestStep
  * line, each with the real time ("utc_ms") so a recording can be cut to match: "start",
  * "segment" (index, label, camera), "result" (index, label, the step's notes) and "end". The game
  * quits after the last step. tools/ue/playtest.ps1 runs the game, records it and cuts the clips.
+ *
+ * With -CSPlaytestRecord=<dir> the game records itself (FCSPlaytestRecorder): its frames go to <dir>, every event also carries "rec_s" (seconds into that recording), and a "recorded"
+ * event after "end" gives the frame count. Nothing is then taken from the screen.
  */
 UCLASS()
 class COMBATSIMULATOR_API UCSPlaytestRunner : public UActorComponent
@@ -110,7 +114,7 @@ public:
 	static TArray<FString> ParseScenarios(const FString& Value, TArray<FString>& OutUnknown);
 
 	/** One line of the event log (no newline). */
-	static FString MakeEventLine(const FString& Event, int32 Index, const FString& Label, const TMap<FString, FString>& Data, double RealSeconds);
+	static FString MakeEventLine(const FString& Event, int32 Index, const FString& Label, const TMap<FString, FString>& Data, double RealSeconds, double RecordSeconds = -1.0);
 
 	/** Starts playing these scenarios now (the command line does this at BeginPlay). */
 	void Begin(const TArray<FString>& Scenarios, const FString& LogPath, bool bQuitWhenDone);
@@ -159,6 +163,12 @@ private:
 	FVector CameraSide = FVector::RightVector;
 	bool bCameraPlaced = false;
 	FDelegateHandle HudHandle;
+	/** Where the game records itself (-CSPlaytestRecord); empty: it does not. */
+	FString RecordDir;
+	/** The game's own recording of the play-test, while there is one. */
+	TSharedPtr<FCSPlaytestRecorder> Recorder;
+	/** Stops the recording and logs what it wrote. */
+	void StopRecording();
 	/** r.MotionBlurQuality before Begin turned it off; put back in EndPlay. */
 	TOptional<int32> MotionBlurBefore;
 
