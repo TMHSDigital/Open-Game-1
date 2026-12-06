@@ -52,7 +52,7 @@ TArray<FCSStrikeMoveData> FCSStrikeMoveData::Defaults()
 		WithClip(Row(ECSStrikeMove::HookRight, true,  false, true,  1.1f,  1.3f,  1.1f,   0.85f, 1.0f,  1.3f,  16.f),
 			TEXT("A_Strike_HookRear"), 0.1333f, 0.2333f),
 		WithClip(Row(ECSStrikeMove::Kick,      true,  true,  false, 1.8f,  1.6f,  1.6f,   1.45f, 0.9f,  2.2f,  24.f),
-			TEXT("A_Strike_FrontKick"), 0.3f, 0.4333f),
+			TEXT("A_Strike_FrontKick"), 0.3333f, 0.6f),
 		// Weapon swings (decision 0029), times the held weapon's scales: heavier and longer than a
 		// straight, landing anywhere on their arc in front.
 		AsWeapon(WithClip(Row(ECSStrikeMove::WeaponForehand, true, false, false, 1.0f, 1.0f, 1.1f, 1.3f, 1.3f, 1.6f, 14.f),

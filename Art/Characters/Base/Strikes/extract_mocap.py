@@ -256,6 +256,52 @@ GUARD_LOOPS = {
 }
 
 
+# Kicks (decision 0031): name -> (take, 120 fps frame where the kicking foot is highest, side).
+KICKS = {
+    "kick": ("144_05", 801, "r"),  # subject 144, a rear-leg front kick
+}
+
+
+def cut_kick(name, take, peak, side):
+    """A kick from the kicking foot's lift-off to its landing, facing along the kick."""
+    bones, order = read_asf(CMU / (take.split("_")[0] + ".asf"))
+    frames = read_amc(CMU / (take + ".amc"))
+    lo = max(0, peak - 150)
+    fks = [fk(bones, order, f) for f in frames[lo:peak + 150]]
+    pk = peak - lo
+    h = np.array([o[side + "foot"][0][1] for o in fks])
+    ground = h.min()
+    start = pk
+    while start > 0 and h[start] > ground + 4.0:
+        start -= 1
+    end = pk
+    while end < len(h) - 1 and h[end] > ground + 4.0:
+        end += 1
+    lead = 8
+    first, last = max(0, start - lead), min(len(fks) - 1, end + lead)
+    step = SRC_FPS // FPS
+    idx = list(range(first, last + 1, step))
+    up = np.array([0.0, 1.0, 0.0])
+    fwd = fks[pk][side + "foot"][0] - fks[pk]["root"][1]
+    fwd[1] = 0.0
+    fwd /= np.linalg.norm(fwd)
+    left = np.cross(up, fwd)
+    basis = np.stack([left, -fwd, up])
+    pts = {j: [list(np.round(basis @ fks[i][bone][end_], 2)) for i in idx] for j, (bone, end_) in JOINTS.items()}
+    rot = {b: [list(np.round((basis @ fks[i][b][2] @ basis.T).flatten(), 5)) for i in idx] for b in ROT_BONES}
+    rest_dir = {b: list(np.round(basis @ bones[b]["dir"], 5)) for b in ROT_BONES if b != "root"}
+    meta = {
+        "take": take, "peak_120": peak, "hand": side, "kick": True, "frames": len(idx),
+        "start": (start - first) / step, "peak": (pk - first) / step,
+        "leg_cm": round(bones["lfemur"]["len"] + bones["ltibia"]["len"], 2),
+        "arm_cm": round(bones["lhumerus"]["len"] + bones["lradius"]["len"], 2),
+    }
+    print(name, meta)
+    return {"meta": meta, "joints": pts, "rot": rot, "rest_dir": rest_dir,
+            "rest_left": list(np.round(basis @ np.array([1.0, 0.0, 0.0]), 5)),
+            "rest_up": list(np.round(basis @ np.array([0.0, 1.0, 0.0]), 5))}
+
+
 def cut_window(name, take, first, last, align):
     """A stretch of a take as a loop, in the builder's frame: facing (-y) where the hips face on
     average, whichever way the boxer travels. The builder takes the travel out and closes the loop."""
@@ -340,7 +386,7 @@ def needed_files(names):
     """The CMU files the named cuts read: each take's .amc and its subject's .asf."""
     files = []
     for n in names:
-        take = LOOPS[n] if n in LOOPS else GUARD_LOOPS[n][0] if n in GUARD_LOOPS else CUTS[n][0]
+        take = LOOPS[n] if n in LOOPS else GUARD_LOOPS[n][0] if n in GUARD_LOOPS else KICKS[n][0] if n in KICKS else CUTS[n][0]
         for f in (take.split("_")[0] + ".asf", take + ".amc"):
             if f not in files:
                 files.append(f)
@@ -363,7 +409,7 @@ def fetch(files):
 
 def main():
     args = sys.argv[1:]
-    known = list(CUTS) + list(LOOPS) + list(GUARD_LOOPS)
+    known = list(CUTS) + list(LOOPS) + list(GUARD_LOOPS) + list(KICKS)
     names = [a for a in args if a != "--fetch"] or known
     unknown = [n for n in names if n not in known]
     if unknown:
@@ -375,8 +421,8 @@ def main():
     if missing:
         sys.exit(f"missing in {CMU}: {', '.join(missing)}; run again with --fetch to download them "
                  "from mocap.cs.cmu.edu")
-    out = {n: cut_loop(n, LOOPS[n]) if n in LOOPS else cut_window(n, *GUARD_LOOPS[n]) if n in GUARD_LOOPS else cut(n, *CUTS[n])
-           for n in names}
+    out = {n: cut_loop(n, LOOPS[n]) if n in LOOPS else cut_window(n, *GUARD_LOOPS[n]) if n in GUARD_LOOPS
+           else cut_kick(n, *KICKS[n]) if n in KICKS else cut(n, *CUTS[n]) for n in names}
     (CMU / "segments.json").write_text(json.dumps(out))
     print("wrote", CMU / "segments.json")
 

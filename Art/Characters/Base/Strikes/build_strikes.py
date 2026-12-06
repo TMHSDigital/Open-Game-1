@@ -192,13 +192,23 @@ GUARD_SHARE = 0.3  # how much of the captured guard hand's motion the other hand
 # Target bone -> CMU bone. Where the rig has more bones than the capture (the spine, the neck), the
 # bones share the captured bone's turn. Twist and finger bones follow their parents (fists).
 FULLBODY_CLIPS = (("A_Strike_Jab", "jab"), ("A_Strike_Cross", "cross"),
-                  ("A_Strike_HookRear", "hook_rear"))
+                  ("A_Strike_HookRear", "hook_rear"), ("A_Strike_FrontKick", "kick"))
+# The lead hook stays hand-set: no cut in the database is a lead hook (the candidates are swings, lunges
+# or low straights).
+# The most a captured strike moves the body, cm: a boxer stepping in is cut down to this, and the
+# planted feet are held where they are (foot locking), so the step-in the game does is not doubled.
+FULLBODY_TRAVEL_CM = 15.0
+# A captured foot counts as planted below this height over its lowest, cm, and slower than this, cm/s.
+PLANT_HEIGHT_CM, PLANT_SPEED_CM_S = 4.0, 40.0
+# Where the captured kick's ball of the foot is steered at full extension (character space, cm): to
+# the body at hip height, where the game's kick counts and a crouched target can be reached; the
+# capture is a high martial-arts kick.
+KICK_BALL_TARGET = Vector((-8.0, -85.0, 112.0))
 # Full-body locomotion loops (decision 0031): one gait cycle each, in place, the last frame the first.
 LOCO_CLIPS = (("A_Loco_Walk", "walk"), ("A_Loco_Jog", "jog"), ("A_Loco_Run", "run"),
               # The boxer's footwork in the guard: these replace the keyframed stance loops.
               ("A_Stance_Idle", "guard"), ("A_Stance_Shuffle", "shuffle"), ("A_Stance_ShuffleSide", "side"))
 LOCO_HAND_CURL = 0.35  # share of the fist the hands close to when walking and running
-# The lead hook stays hand-set: its only clean cut (a southpaw's, mirrored) is a straight-armed swing.
 FULLBODY_MAP = {
     "pelvis": "root",
     "spine_01": "lowerback", "spine_02": "lowerback", "spine_03": "upperback", "spine_04": "thorax", "spine_05": "thorax",
@@ -770,7 +780,11 @@ class Rig:
             first, last = _wrap(stance_yaw - hips[0]), _wrap(stance_yaw - hips[-1])
             yaw = [first + (_wrap(last - first)) * i / max(n - 1, 1) for i in range(n)]
             shift = [Vector((0.0, 0.0, 0.0))] * n
-        prep = {"q": q, "scale": leg / seg["meta"]["leg_cm"], "dz": 0.0, "order": self.order(),
+        travel_k = 1.0
+        if not loop:
+            moved = max(math.hypot(r.x - roots[0].x, r.y - roots[0].y) for r in roots) * leg / seg["meta"]["leg_cm"]
+            travel_k = min(1.0, FULLBODY_TRAVEL_CM / max(moved, 1e-3))
+        prep = {"q": q, "scale": leg / seg["meta"]["leg_cm"], "dz": 0.0, "order": self.order(), "travel_k": travel_k,
                 "yaw": [Matrix.Rotation(math.radians(a), 3, "Z") for a in yaw], "shift": shift,
                 "curl": 1.0 if not loop or seg["meta"].get("align") else LOCO_HAND_CURL}
         rest_ball = (self.rest_head("ball_l").z + self.rest_head("ball_r").z) * 0.5
@@ -786,7 +800,10 @@ class Rig:
         """Set every bone for frame i of a captured cut: mapped bones take the captured turn."""
         root0 = Vector(seg["joints"]["root"][0])
         turn = prep["yaw"][i]
-        pel = self.rest_head("pelvis") + turn @ (Vector(seg["joints"]["root"][i]) - root0 - prep["shift"][i]) * prep["scale"] + Vector((0.0, 0.0, prep["dz"]))
+        d = Vector(seg["joints"]["root"][i]) - root0 - prep["shift"][i]
+        d.x *= prep.get("travel_k", 1.0)
+        d.y *= prep.get("travel_k", 1.0)
+        pel = self.rest_head("pelvis") + turn @ d * prep["scale"] + Vector((0.0, 0.0, prep["dz"]))
         posed = {}
         for name in prep["order"]:
             bone = self.arm.data.bones[name]
@@ -803,6 +820,18 @@ class Rig:
                 basis = Matrix.Identity(4)
             posed[name] = base @ basis
             self.pb[name].matrix_basis = basis
+        self.update()
+
+    def lock_foot(self, side, target):
+        """Bend the leg so the ankle stays at target (a planted foot), keeping the foot's own turn."""
+        foot = self.pb[f"foot_{side}"].matrix.to_3x3()
+        knee = self.head(f"calf_{side}")
+        hip = self.head(f"thigh_{side}")
+        pole = knee + (knee - (hip + target) * 0.5).normalized() * 10.0
+        self.two_bone(f"thigh_{side}", f"calf_{side}", target, pole)
+        m = foot.to_4x4()
+        m.translation = self.head(f"foot_{side}")
+        self.pb[f"foot_{side}"].matrix = m
         self.update()
 
     def steer_fist(self, side, target):
@@ -828,20 +857,52 @@ def fullbody_frames(rig, name):
     seg = SEGMENTS[name]
     meta = seg["meta"]
     hand = meta["hand"]
+    kick = meta.get("kick", False)
     prep = rig.fullbody_prep(seg)
     n, pk = meta["frames"], round(meta["peak"])
-    rig.pose_fullbody(seg, pk, prep)
-    steer = MOCAP_PEAK[name]["wrist"] - rig.head(f"hand_{hand}")
-    print(f"STRIKES {name}: fist at the peak {tuple(round(c, 1) for c in rig.head(f'hand_{hand}'))}, steered by {tuple(round(c, 1) for c in steer)}")
+    steer = kick_steer = None
+    if kick:
+        rig.pose_fullbody(seg, pk, prep)
+        kick_steer = KICK_BALL_TARGET - rig.head(f"ball_{hand}")
+        print(f"STRIKES {name}: ball of the foot at the peak {tuple(round(c, 1) for c in rig.head(f'ball_{hand}'))}, steered by {tuple(round(c, 1) for c in kick_steer)}")
+    if not kick:
+        rig.pose_fullbody(seg, pk, prep)
+        steer = MOCAP_PEAK[name]["wrist"] - rig.head(f"hand_{hand}")
+        print(f"STRIKES {name}: fist at the peak {tuple(round(c, 1) for c in rig.head(f'hand_{hand}'))}, steered by {tuple(round(c, 1) for c in steer)}")
     wrist = [prep["yaw"][i] @ Vector(p) for i, p in enumerate(seg["joints"]["wrist_" + hand])]
     travel_pk = max((wrist[pk] - wrist[0]).length, 1.0)
+    ankle = [Vector(p) for p in seg["joints"]["ankle_" + hand]]
+    ankle_pk = max((ankle[pk] - ankle[0]).length, 1.0)
+    # Which frames each captured foot is planted on (low and still).
+    planted = {}
+    for side in ("l", "r"):
+        a = [Vector(p) for p in seg["joints"]["ankle_" + side]]
+        low = min(p.z for p in a)
+        planted[side] = [a[i].z < low + PLANT_HEIGHT_CM and
+                         (Vector((a[min(i + 1, n - 1)].x - a[max(i - 1, 0)].x, a[min(i + 1, n - 1)].y - a[max(i - 1, 0)].y)).length * FPS / 2.0) < PLANT_SPEED_CM_S
+                         for i in range(n)]
+    locks = {"l": None, "r": None}
     for i in range(n):
         rig.pose_fullbody(seg, i, prep)
-        share = min((wrist[i] - wrist[0]).length / travel_pk, 1.0)
-        if i > pk:
-            # Back from the peak the steering lets go as the fist returns to the guard.
-            share = min(share, max(0.0, 1.0 - (i - pk) / max(n - 1 - pk, 1)))
-        rig.steer_fist(hand, rig.head(f"hand_{hand}") + steer * share)
+        for side in ("l", "r"):
+            if planted[side][i]:
+                if locks[side] is None:
+                    locks[side] = rig.head(f"foot_{side}")
+                else:
+                    rig.lock_foot(side, locks[side])
+            else:
+                locks[side] = None
+        if kick_steer is not None and not planted[hand][i]:
+            share = min((ankle[i] - ankle[0]).length / ankle_pk, 1.0)
+            if i > pk:
+                share = min(share, max(0.0, 1.0 - (i - pk) / max(n - 1 - pk, 1)))
+            rig.lock_foot(hand, rig.head(f"foot_{hand}") + kick_steer * share)
+        if steer is not None:
+            share = min((wrist[i] - wrist[0]).length / travel_pk, 1.0)
+            if i > pk:
+                # Back from the peak the steering lets go as the fist returns to the guard.
+                share = min(share, max(0.0, 1.0 - (i - pk) / max(n - 1 - pk, 1)))
+            rig.steer_fist(hand, rig.head(f"hand_{hand}") + steer * share)
         yield i
 
 
