@@ -13,7 +13,7 @@ clip: null
 
 ## Narrative
 
-<!-- narrative -->
+The owner asked for a captured lead hook and kick, with foot locking and a cap on body travel to make poor cuts usable. Captured strikes now hold each foot where the capture has it planted (leg IK) and move the body at most 15 cm, so a boxer's step-in no longer slides the feet; the jab, cross and rear hook were rebuilt with both. The CMU motion search found front kicks by a martial artist (subject 144); one is now the game's kick, full body, with the ball of the foot steered to hip height. Without that, the capture's head-high kick passed over a crouched target, which the fight play-test caught: the opponent's kicks at a crouched player missed, and now reach the body guard. The lead hook did not work out: the best candidate from subject 13, even with the travel capped, drops the fist low and drives it mostly straight forward, and it missed the head in the move tests, so the keyframed lead hook stays. All 172 automation tests pass. Left: a lead hook from another source, and the stand-in idle, crouch and jump.
 
 ## Changes
 
