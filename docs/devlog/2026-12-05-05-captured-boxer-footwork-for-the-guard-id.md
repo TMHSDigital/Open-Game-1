@@ -13,7 +13,7 @@ clip: null
 
 ## Narrative
 
-<!-- narrative -->
+The owner chose the stance and guard next, so the keyframed guard bounce and the forward and side shuffles became a boxer's captured footwork (decision 0031). A scan of CMU subject 14's boxing takes found stretches where he holds the guard without punching; the extractor cuts them as loops, and the builder turns each so the hips sit at the stance's angle (the bounce) or the travel goes the clip's way (forward, to the right), then closes the loop as for the walk. The first bounce rocked the lead foot 25 cm, and the animated leg kicked a weapon lying in front out of reach, which a weapon test caught; the idle is now the calmest guard in the take, with the feet moving under 7 cm. The same wide stance put the feet outside the capsule, so a weapon dropped from the hand now waits to collide until it is clear of the whole posed body. A cap on movement in the stance at 110 cm/s, nearer real footwork, made the scripted jog-in punch miss, so it was left at 200 for the owner to decide: at that speed the captured steps play up to twice as fast. The captured boxer crouches and leans further forward than the old keyframed guard. Next: the lead hook and the kick, which have no usable capture in the database yet.
 
 ## Changes
 
