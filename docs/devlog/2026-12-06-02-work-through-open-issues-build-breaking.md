@@ -13,7 +13,9 @@ clip: null
 
 ## Narrative
 
-<!-- narrative -->
+A pass over the open issues, in the three groups the owner picked. The weapon material, which drew every weapon grey in the Steam build, now compiles: its texture parameters had defaults of the wrong type, and a new test catches that. The weapon holding test that failed once in a full run now waits in game time and says what it saw; the failure did not come back, so that issue stays open until it has passed ten full runs in a row. A strike's recovery and the guard no longer both write the arms' override, and the editor builders check their inputs before changing an asset.
+
+Play-tests now check more than the game's own expectations. Each segment records its frame time, and a segment over 33.3 ms at the 95th percentile fails (the owner's budget; a recorded editor run's render thread is at 15 to 20 ms, and the packaged build at 10 to 15). Every error, ensure or game warning logged during a run is listed, and any not on an allowlist fails it. `og session end` now refuses to close a session that changed the game or its art without a play-test or captures made since, which is how this entry got its "Checked in the game" line. The strike build checks every clip frame by frame for stretched bones, joints past the ragdoll's limits, feet in or sliding on the floor and hands in the head or torso. It reports for now, at the owner's choice: the captured clips are over 57 limits, some of them real (the kick's standing foot jumps 30 cm in a frame). Next: fix those clips and settle the tolerances, so the check can fail the build (#143).
 
 ## Changes
 
