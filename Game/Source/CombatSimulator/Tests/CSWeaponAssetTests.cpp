@@ -7,6 +7,11 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialExpressionTextureSampleParameter2D.h"
+#include "Materials/MaterialExpressionUtils.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "PhysicsEngine/BodySetup.h"
 
 namespace CSWeaponAssetTests
@@ -40,5 +45,59 @@ bool FCSWeaponMeshesLoadTest::RunTest(const FString& Parameters)
 	}
 	return true;
 }
+
+#if WITH_EDITOR
+// M_Weapon is compiled with its parameters' default textures: one whose compression does not suit
+// its sampler type ("Sampler type is Normal, should be Color") fails the material, and a cooked game
+// draws every weapon with the engine's default material (issue #151). The instances' own textures
+// must suit the samplers too.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSWeaponMaterialSamplersTest, "CombatSimulator.CS.Weapons.MaterialSamplers",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FCSWeaponMaterialSamplersTest::RunTest(const FString& Parameters)
+{
+	using namespace CSWeaponAssetTests;
+	UMaterial* Parent = LoadObject<UMaterial>(nullptr, TEXT("/Game/ThirdParty/MeleeWeaponsPack/M_Weapon.M_Weapon"));
+	if (!TestNotNull(FString::Printf(TEXT("M_Weapon exists%s"), Regenerate), Parent))
+	{
+		return true;
+	}
+	TMap<FName, EMaterialSamplerType> Samplers;
+	for (const TObjectPtr<UMaterialExpression>& Expression : Parent->GetExpressions())
+	{
+		const UMaterialExpressionTextureSampleParameter2D* Param = Cast<UMaterialExpressionTextureSampleParameter2D>(Expression);
+		if (!Param)
+		{
+			continue;
+		}
+		Samplers.Add(Param->ParameterName, Param->SamplerType);
+		TestNotNull(FString::Printf(TEXT("%s has a default texture"), *Param->ParameterName.ToString()), Param->Texture.Get());
+		if (Param->Texture)
+		{
+			TestEqual(FString::Printf(TEXT("%s: the default texture %s suits the sampler type"), *Param->ParameterName.ToString(), *Param->Texture->GetName()),
+				int32(MaterialExpressionUtils::GetSamplerTypeForTexture(Param->Texture)), int32(Param->SamplerType));
+		}
+	}
+	TestEqual(TEXT("M_Weapon has four texture parameters"), Samplers.Num(), 4);
+	for (const TCHAR* Name : Names)
+	{
+		const FString Path = FString::Printf(TEXT("/Game/ThirdParty/MeleeWeaponsPack/%s/MI_Weapon_%s.MI_Weapon_%s"), Name, Name, Name);
+		UMaterialInstanceConstant* Instance = LoadObject<UMaterialInstanceConstant>(nullptr, *Path);
+		if (!TestNotNull(FString::Printf(TEXT("MI_Weapon_%s exists%s"), Name, Regenerate), Instance))
+		{
+			continue;
+		}
+		for (const FTextureParameterValue& Value : Instance->TextureParameterValues)
+		{
+			const EMaterialSamplerType* Sampler = Samplers.Find(Value.ParameterInfo.Name);
+			if (Sampler && Value.ParameterValue)
+			{
+				TestEqual(FString::Printf(TEXT("MI_Weapon_%s %s: %s suits the sampler type"), Name, *Value.ParameterInfo.Name.ToString(), *Value.ParameterValue->GetName()),
+					int32(MaterialExpressionUtils::GetSamplerTypeForTexture(Value.ParameterValue)), int32(*Sampler));
+			}
+		}
+	}
+	return true;
+}
+#endif
 
 #endif

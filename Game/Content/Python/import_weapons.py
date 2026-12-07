@@ -20,6 +20,19 @@ ROOT = "/Game/ThirdParty/MeleeWeaponsPack"
 PARENT = ROOT + "/M_Weapon"
 MEL = unreal.MaterialEditingLibrary
 
+# M_Weapon's texture parameters: the property each feeds, its sampler type, and a default texture
+# of the same type (an engine texture whose compression matches the sampler).
+PARAMS = {
+    "BaseColor": (unreal.MaterialProperty.MP_BASE_COLOR, unreal.MaterialSamplerType.SAMPLERTYPE_COLOR,
+                  "/Engine/EngineResources/DefaultTexture"),
+    "Normal": (unreal.MaterialProperty.MP_NORMAL, unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL,
+               "/Engine/EngineMaterials/DefaultNormal"),
+    "Roughness": (unreal.MaterialProperty.MP_ROUGHNESS, unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_GRAYSCALE,
+                  "/Engine/EngineMaterials/BaseFlattenGrayscaleMap"),
+    "Metallic": (unreal.MaterialProperty.MP_METALLIC, unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_GRAYSCALE,
+                 "/Engine/EngineMaterials/BaseFlattenGrayscaleMap"),
+}
+
 
 def art_dir():
     game_dir = os.path.abspath(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()))
@@ -54,23 +67,42 @@ def parent_material():
     """M_Weapon: base colour, normal, roughness and metallic, each a texture parameter."""
     existing = unreal.load_asset(PARENT)
     if existing:
+        set_parent_defaults(existing)
         return existing
     tools = unreal.AssetToolsHelpers.get_asset_tools()
     mat = tools.create_asset("M_Weapon", ROOT, unreal.Material, unreal.MaterialFactoryNew())
-    params = [
-        ("BaseColor", unreal.MaterialProperty.MP_BASE_COLOR, unreal.MaterialSamplerType.SAMPLERTYPE_COLOR, 0),
-        ("Normal", unreal.MaterialProperty.MP_NORMAL, unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL, 1),
-        ("Roughness", unreal.MaterialProperty.MP_ROUGHNESS, unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_GRAYSCALE, 2),
-        ("Metallic", unreal.MaterialProperty.MP_METALLIC, unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_GRAYSCALE, 3),
-    ]
-    for name, prop, sampler, row in params:
+    for row, (name, (prop, sampler, _default)) in enumerate(PARAMS.items()):
         node = MEL.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -400, row * 250)
         node.set_editor_property("parameter_name", name)
         node.set_editor_property("sampler_type", sampler)
         MEL.connect_material_property(node, "RGB" if prop != unreal.MaterialProperty.MP_ROUGHNESS and prop != unreal.MaterialProperty.MP_METALLIC else "R", prop)
-    MEL.recompile_material(mat)
-    unreal.EditorAssetLibrary.save_loaded_asset(mat)
+    set_parent_defaults(mat)
     return mat
+
+
+def set_parent_defaults(mat):
+    """Gives every texture parameter of M_Weapon a default texture its sampler type accepts.
+
+    The parent material is compiled with its own defaults. Left at the engine's DefaultTexture (a
+    colour texture), the Normal and Linear Grayscale samplers fail to compile, and a cooked game
+    draws every weapon with the engine's default material (issue #151).
+    """
+    found = 0
+    for node in MEL.get_material_expressions(mat) if hasattr(MEL, "get_material_expressions") else []:
+        if not isinstance(node, unreal.MaterialExpressionTextureSampleParameter2D):
+            continue
+        name = str(node.get_editor_property("parameter_name"))
+        if name not in PARAMS:
+            continue
+        default = unreal.load_asset(PARAMS[name][2])
+        if not default:
+            raise RuntimeError("no default texture %s for %s" % (PARAMS[name][2], name))
+        node.set_editor_property("texture", default)
+        found += 1
+    if found != len(PARAMS):
+        raise RuntimeError("M_Weapon has %d of its %d texture parameters" % (found, len(PARAMS)))
+    MEL.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_loaded_asset(mat, only_if_is_dirty=False)
 
 
 def texture(path, dest, name, kind):
@@ -161,4 +193,5 @@ def main():
     unreal.log("import_weapons: done, %d weapons in %s" % (len(table), ROOT))
 
 
-main()
+if __name__ == "__main__":
+    main()
