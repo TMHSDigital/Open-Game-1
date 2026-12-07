@@ -39,8 +39,18 @@
 #   overview.png       24 frames of the whole run
 #   summary.md         segments, times, the game's numbers, clip and sheet names
 #
-# Exit code: 0 when the game played to the end and every check passed; 1 when it did not play to
-# the end (the summary says how far it got); 2 when it did but a check failed (listed in the summary).
+#   The summary also has each segment's frame time (the slowest of the game thread, the render
+#   thread and the GPU: average, 95th percentile, worst, hitches over 33 ms; the game checks the 95th
+#   percentile against UCSPlaytestRunner::FrameBudgetMs) and every error, ensure and game warning
+#   the game logged (issue #145). Lines that are known and accepted are listed, with the reason, in
+#   tools/ue/playtest-log-allow.txt; any other fails the run. A Shipping package logs nothing, so
+#   -Target Packaged has no log check. -Scenario logcheck plants an ensure, an error and a warning to
+#   show that the check works (it exits 2).
+#
+# Exit code: 0 when the game played to the end, every check passed and it logged nothing that is
+# not allowed; 1 when it did not play to the end (the summary says how far it got); 2 when it did
+# but a check failed or it logged an error, ensure or game warning that is not allowed (both
+# listed in the summary).
 
 param(
     [string[]]$Scenario = @('all'),
@@ -63,16 +73,20 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\env.ps1"
+. "$PSScriptRoot\playtest-log.ps1"
 
 # -Scenario punch,stance arrives as a list; the game takes one comma-separated value.
 $Scenario = ($Scenario | ForEach-Object { $_ -split ',' } | Where-Object { $_ }) -join ','
 $Scenarios = @('locomotion', 'stance', 'punch', 'knockdown', 'fight', 'moves', 'stamina', 'body', 'screens', 'motion', 'strikes', 'weapon', 'weaponmenu')
 # Scenarios on their own map, left out of 'all': gym plays on the movement gym.
 $MapScenarios = @{ gym = '/Game/Maps/L_MovementGym' }
+# Scenarios that check the play-test itself, left out of 'all'.
+$SelfCheckScenarios = @('logcheck')
 if (-not $PSBoundParameters.ContainsKey('Map') -and $MapScenarios.ContainsKey([string]$Scenario)) { $Map = $MapScenarios[[string]$Scenario] }
 if ($List) {
     $Scenarios | ForEach-Object { $_ }
     $MapScenarios.Keys | ForEach-Object { "$_ (on $($MapScenarios[$_]))" }
+    $SelfCheckScenarios | ForEach-Object { "$_ (checks the play-test; fails on purpose)" }
     exit 0
 }
 
@@ -324,7 +338,7 @@ $lines.Add('')
 $lines.Add('| # | Segment | Camera | Time | Results | Clip | Sheet |')
 $lines.Add('|---|---|---|---|---|---|---|')
 foreach ($s in $segments) {
-    $results = ($s.Notes.GetEnumerator() | ForEach-Object { "$($_.Key): $($_.Value)" }) -join '; '
+    $results = ($s.Notes.GetEnumerator() | Where-Object { $_.Key -notlike 'time: *' } | ForEach-Object { "$($_.Key): $($_.Value)" }) -join '; '
     $lines.Add(('| {0} | {1} | {2} | {3:0.0}-{4:0.0} | {5} | {6} | {7} |' -f $s.Index, $s.Label, $s.Camera, $s.Start, $s.End, $results, $s.Clip, $s.Sheet))
 }
 $missed = $segments | Where-Object { $_.Notes.Contains('punches') -and ($_.Notes['punches'] -match '^(\d+) of (\d+)') -and ([int]$Matches[1] -lt [int]$Matches[2]) }
@@ -347,11 +361,53 @@ if ($failed) {
     $lines.Add('Checks that FAILED:')
     foreach ($c in $failed) { $lines.Add("- $($c.Segment): $($c.Check)") }
 }
+# Frame time per segment (UCSPlaytestRunner::NoteFrameTimes): notes named "time: ...".
+$timed = @($segments | Where-Object { $_.Notes.Contains('time: frame p95 ms') })
+if ($timed) {
+    $lines.Add('')
+    $lines.Add('Frame time in ms (the slowest of game thread, render thread and GPU each frame; hitches are frames over 33 ms):')
+    $lines.Add('')
+    $lines.Add('| # | Segment | Frames | Avg | p95 | Worst | Hitches | Game p95 | Render p95 | GPU p95 |')
+    $lines.Add('|---|---|---|---|---|---|---|---|---|---|')
+    foreach ($s in $timed) {
+        $n = $s.Notes
+        $lines.Add(('| {0} | {1} | {2} | {3} | {4} | {5} | {6} | {7} | {8} | {9} |' -f $s.Index, $s.Label, $n['time: frames'], $n['time: frame avg ms'],
+            $n['time: frame p95 ms'], $n['time: frame worst ms'], $n['time: hitches'], $n['time: game p95 ms'], $n['time: render p95 ms'], $n['time: gpu p95 ms']))
+    }
+}
+
+# Errors, ensures and game warnings the game logged (UCSPlaytestRunner "log" events, issue #145).
+$logLines = Get-PlaytestLogLines -Events $events -AllowPath (Join-Path $PSScriptRoot 'playtest-log-allow.txt')
+$notAllowed = @($logLines | Where-Object { -not $_.Allowed })
+$lines.Add('')
+if ($Target -eq 'Packaged') {
+    $lines.Add('Log: not checked (a Shipping package logs nothing).')
+} elseif (-not $logLines) {
+    $lines.Add('Log: no errors, ensures or game warnings.')
+} else {
+    $lines.Add("Log: $(@($logLines).Count) distinct error, ensure or game warning line(s), $($notAllowed.Count) not allowed (tools/ue/playtest-log-allow.txt).")
+    if ($notAllowed) {
+        $lines.Add('')
+        $lines.Add('| Count | Category | Level | First in | Text |')
+        $lines.Add('|---|---|---|---|---|')
+        foreach ($l in $notAllowed) {
+            $text = ($l.Text -replace '\|', '\|')
+            $lines.Add(('| {0} | {1} | {2} | {3} | {4} |' -f $l.Count, $l.Category, $l.Verbosity, $l.First, $text))
+        }
+    }
+    $allowed = @($logLines | Where-Object { $_.Allowed } | Group-Object Reason)
+    if ($allowed) {
+        $lines.Add('')
+        $lines.Add('Allowed:')
+        foreach ($g in $allowed) { $lines.Add("- $(($g.Group | Measure-Object Count -Sum).Sum) line(s): $($g.Name)") }
+    }
+}
 $summary = Join-Path $OutDir 'summary.md'
 Set-Content -LiteralPath $summary -Value $lines -Encoding utf8
 
-Write-Host "$($segments.Count) segment(s); checks $($checks.Count - $failed.Count) of $($checks.Count) passed; summary: $summary"
+Write-Host "$($segments.Count) segment(s); checks $($checks.Count - $failed.Count) of $($checks.Count) passed; $($notAllowed.Count) log line(s) not allowed; summary: $summary"
 foreach ($c in $failed) { Write-Host "CHECK FAILED: $($c.Segment): $($c.Check)" }
+foreach ($l in $notAllowed) { Write-Host "LOG NOT ALLOWED ($($l.Count)x): $($l.Category) $($l.Verbosity): $($l.Text)" }
 if (-not $ended) { exit 1 }
-if ($failed) { exit 2 }
+if ($failed -or $notAllowed) { exit 2 }
 exit 0

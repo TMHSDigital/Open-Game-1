@@ -1,0 +1,10 @@
+# Log lines a play-test accepts (issue #145). tools/ue/playtest.ps1 fails a run on any error,
+# ensure or game warning (LogCombatSimulator, LogCS*) it logs, unless the line matches one of the
+# patterns below. Each pattern is a .NET regex matched against "<Category> <Level>: <Text>", and
+# must come after a comment line that says why the line is accepted. Keep this list short: an
+# accepted line is a known problem or engine noise, not something to hide.
+
+# Engine noise, not the game's: in an editor -game run the engine's experimental toolset plugins
+# (Engine/Plugins/Experimental/Toolsets) run their Python at startup and fail to import in UE 5.8
+# (unreal.ToolsetDefinition, AgentSkill, PythonTestRunner missing). The game runs no Python.
+^LogPython Error:

@@ -5,6 +5,7 @@
 #include "CSPlaytestRunner.generated.h"
 
 class ACameraActor;
+class FCSPlaytestLogWatch;
 class FCSPlaytestRecorder;
 class ACSCharacter;
 class ACSGameMode;
@@ -107,6 +108,20 @@ public:
 	/** Scenarios that need their own map, so "all" leaves them out: gym (L_MovementGym). */
 	static TArray<FString> MapScenarioNames() { return {TEXT("gym")}; }
 
+	/** Scenarios that check the play-test itself, so "all" leaves them out: logcheck (an ensure and errors that must fail the run). */
+	static TArray<FString> SelfCheckScenarioNames() { return {TEXT("logcheck")}; }
+
+	/**
+	 * The frame time a labelled segment must keep at its 95th percentile, in milliseconds: the
+	 * slowest of the game thread, the render thread and the GPU (issue #144). One place to change it.
+	 * 33.3 ms (30 fps) is the owner's choice: it catches a large slowdown, while a recorded editor
+	 * run's render thread (which also reads every frame back for the recording) sits at 15 to 20 ms,
+	 * over a 60 fps budget, without the game being slow. The summary shows each thread's numbers.
+	 */
+	static constexpr float FrameBudgetMs = 33.3f;
+	/** A frame over this is a hitch (counted, not checked). */
+	static constexpr float HitchMs = 33.3f;
+
 	/** The steps of a scenario; empty for an unknown name. */
 	static TArray<FCSPlaytestStep> BuildScenario(const FString& Name);
 
@@ -171,6 +186,17 @@ private:
 	int32 RecordStartTries = 0;
 	/** Stops the recording and logs what it wrote. */
 	void StopRecording();
+	/** Errors, ensures and the game's warnings logged during the run, written to the events as "log" (issue #145). */
+	TSharedPtr<FCSPlaytestLogWatch> LogWatch;
+	void StartLogWatch();
+	void StopLogWatch();
+	/** Writes the lines the watch collected as "log" events. */
+	void DrainLog();
+	/** Frame times of the segment under way, in milliseconds (issue #144). */
+	TArray<float> FrameMs, GameMs, RenderMs, GpuMs;
+	void SampleFrameTimes();
+	/** Adds the segment's frame times and the budget check to its notes. */
+	void NoteFrameTimes();
 	/** r.MotionBlurQuality before Begin turned it off; put back in EndPlay. */
 	TOptional<int32> MotionBlurBefore;
 

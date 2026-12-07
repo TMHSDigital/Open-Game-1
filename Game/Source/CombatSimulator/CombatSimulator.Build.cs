@@ -34,7 +34,8 @@ public class CombatSimulator : ModuleRules
 			"ImageWriteQueue",
 			"ImageWrapper",
 			"ImageCore",
-			"RenderCore"
+			"RenderCore",  // also the game and render thread times the play-test records (issue #144)
+			"RHI"          // the GPU frame time (RHIGetGPUFrameCycles)
 		});
 
 		// The map tests play the real maps in PIE and read the packaging settings (CSMapTests.cpp).

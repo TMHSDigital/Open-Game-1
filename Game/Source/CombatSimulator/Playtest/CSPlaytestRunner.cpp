@@ -1,4 +1,5 @@
 #include "CSPlaytestRunner.h"
+#include "CSPlaytestLogWatch.h"
 #include "CSPlaytestRecorder.h"
 #include "CSWeapon.h"
 #include "CSWeaponComponent.h"
@@ -38,6 +39,9 @@
 #include "HAL/IConsoleManager.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/CommandLine.h"
+#include "Misc/OutputDeviceRedirector.h"
+#include "DynamicRHI.h"
+#include "RenderTimer.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 
@@ -1791,6 +1795,31 @@ UCSPlaytestRunner::UCSPlaytestRunner()
 	PrimaryComponentTick.bTickEvenWhenPaused = true;
 }
 
+namespace CSPlaytestScenarios
+{
+	/**
+	 * logcheck: a failed ensure, an error and one of the game's warnings, all of which the play-test
+	 * must list and fail on (tools/ue/playtest.ps1 exits 2), and a warning from another category,
+	 * which it must not collect (issue #145). Not in "all".
+	 */
+	TArray<FCSPlaytestStep> BuildLogCheck()
+	{
+		FCSPlaytestStep Step;
+		Step.Label = TEXT("Log check: an ensure, an error and a warning that must fail the play-test");
+		Step.Seconds = 1.f;
+		Step.Camera = ECSReviewCamera::Player;
+		Step.OnStart = [](const FCSPlaytestContext& C)
+		{
+			ensureAlwaysMsgf(false, TEXT("CSPlaytest logcheck: a planted ensure"));
+			UE_LOG(LogCombatSimulator, Error, TEXT("CSPlaytest logcheck: a planted error"));
+			UE_LOG(LogCombatSimulator, Warning, TEXT("CSPlaytest logcheck: a planted warning"));
+			UE_LOG(LogTemp, Warning, TEXT("CSPlaytest logcheck: a warning from another category, not collected"));
+			C.Note(TEXT("planted"), TEXT("1 ensure, 1 error, 1 game warning"));
+		};
+		return {Step};
+	}
+}
+
 TArray<FString> UCSPlaytestRunner::ScenarioNames()
 {
 	return {TEXT("locomotion"), TEXT("stance"), TEXT("punch"), TEXT("knockdown"), TEXT("fight"), TEXT("moves"), TEXT("stamina"), TEXT("body"), TEXT("screens"), TEXT("motion"), TEXT("strikes"), TEXT("weapon"), TEXT("weaponmenu")};
@@ -1813,6 +1842,7 @@ TArray<FCSPlaytestStep> UCSPlaytestRunner::BuildScenario(const FString& Name)
 	if (Name == TEXT("motion")) { return BuildMotion(); }
 	if (Name == TEXT("strikes")) { return BuildStrikes(); }
 	if (Name == TEXT("gym")) { return BuildGym(); }
+	if (Name == TEXT("logcheck")) { return BuildLogCheck(); }
 	return {};
 }
 
@@ -1832,7 +1862,7 @@ TArray<FString> UCSPlaytestRunner::ParseScenarios(const FString& Value, TArray<F
 				Out.AddUnique(Name);
 			}
 		}
-		else if (Known.Contains(Part) || MapScenarioNames().Contains(Part))
+		else if (Known.Contains(Part) || MapScenarioNames().Contains(Part) || SelfCheckScenarioNames().Contains(Part))
 		{
 			Out.AddUnique(Part);
 		}
@@ -2002,11 +2032,13 @@ void UCSPlaytestRunner::Begin(const TArray<FString>& Scenarios, const FString& I
 		Recorder->Start(RecordDir);
 	}
 	Log(TEXT("start"), FString::Join(Scenarios, TEXT(",")), {});
+	StartLogWatch();
 	UE_LOG(LogCombatSimulator, Log, TEXT("UCSPlaytestRunner: playing %s (%d steps), log %s"), *FString::Join(Scenarios, TEXT(", ")), Steps.Num(), *LogPath);
 }
 
 void UCSPlaytestRunner::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	StopLogWatch();
 	StopRecording();
 	AHUD::OnHUDPostRender.Remove(HudHandle);
 	HudHandle.Reset();
@@ -2053,6 +2085,10 @@ void UCSPlaytestRunner::StartStep(int32 Index)
 	StepIndex = Index;
 	StepSeconds = 0.f;
 	Notes.Reset();
+	FrameMs.Reset();
+	GameMs.Reset();
+	RenderMs.Reset();
+	GpuMs.Reset();
 	const FCSPlaytestStep& Step = Steps[Index];
 	const FCSPlaytestContext Context = MakeContext();
 	CameraMode = Step.Camera;
@@ -2098,6 +2134,7 @@ void UCSPlaytestRunner::EndStep()
 	}
 	if (!Step.Label.IsEmpty())
 	{
+		NoteFrameTimes();
 		Log(TEXT("result"), Step.Label, Notes);
 		TArray<FString> Parts;
 		for (const TPair<FString, FString>& Pair : Notes)
@@ -2115,6 +2152,7 @@ void UCSPlaytestRunner::EndStep()
 void UCSPlaytestRunner::Finish()
 {
 	bRunning = false;
+	StopLogWatch();
 	Log(TEXT("end"), FString(), {});
 	StopRecording();
 	SetComponentTickEnabled(false);
@@ -2172,6 +2210,7 @@ void UCSPlaytestRunner::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 		}
 		Recorder->Tick();
 	}
+	DrainLog();
 	if (WarmupSeconds > 0.f)
 	{
 		WarmupSeconds -= DeltaTime;
@@ -2180,6 +2219,11 @@ void UCSPlaytestRunner::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 	if (StepIndex == INDEX_NONE)
 	{
 		StartStep(0);
+	}
+	else
+	{
+		// The frame just drawn belongs to the step under way (the first tick of a step has none of its own yet).
+		SampleFrameTimes();
 	}
 	const FCSPlaytestStep* Step = &Steps[StepIndex];
 	StepSeconds += DeltaTime;
@@ -2203,6 +2247,70 @@ void UCSPlaytestRunner::TickComponent(float DeltaTime, ELevelTick TickType, FAct
 			break;
 		}
 	}
+}
+
+void UCSPlaytestRunner::StartLogWatch()
+{
+	StopLogWatch();
+	LogWatch = MakeShared<FCSPlaytestLogWatch>();
+	GLog->AddOutputDevice(LogWatch.Get());
+}
+
+void UCSPlaytestRunner::StopLogWatch()
+{
+	if (!LogWatch.IsValid())
+	{
+		return;
+	}
+	GLog->RemoveOutputDevice(LogWatch.Get());
+	DrainLog();
+	LogWatch.Reset();
+}
+
+void UCSPlaytestRunner::DrainLog()
+{
+	if (!LogWatch.IsValid())
+	{
+		return;
+	}
+	for (const FCSPlaytestLogLine& Line : LogWatch->Drain())
+	{
+		Log(TEXT("log"), bRunning && StepIndex != INDEX_NONE ? CurrentLabel : FString(), {
+			{TEXT("category"), Line.Category}, {TEXT("verbosity"), Line.Verbosity}, {TEXT("text"), Line.Text}});
+	}
+}
+
+void UCSPlaytestRunner::SampleFrameTimes()
+{
+	if (!Steps.IsValidIndex(StepIndex) || Steps[StepIndex].Label.IsEmpty())
+	{
+		return;
+	}
+	const float Game = float(FPlatformTime::ToMilliseconds(GGameThreadTime));
+	const float Render = float(FPlatformTime::ToMilliseconds(GRenderThreadTime));
+	const float Gpu = float(FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles(0)));
+	GameMs.Add(Game);
+	RenderMs.Add(Render);
+	GpuMs.Add(Gpu);
+	FrameMs.Add(FMath::Max3(Game, Render, Gpu));
+}
+
+void UCSPlaytestRunner::NoteFrameTimes()
+{
+	if (FrameMs.IsEmpty())
+	{
+		return;
+	}
+	const FCSFrameTimeStats Frame = FCSFrameTimeStats::Of(FrameMs, HitchMs);
+	Notes.Add(TEXT("time: frames"), FString::FromInt(Frame.Frames));
+	Notes.Add(TEXT("time: frame avg ms"), FString::Printf(TEXT("%.1f"), Frame.Average));
+	Notes.Add(TEXT("time: frame p95 ms"), FString::Printf(TEXT("%.1f"), Frame.P95));
+	Notes.Add(TEXT("time: frame worst ms"), FString::Printf(TEXT("%.1f"), Frame.Worst));
+	Notes.Add(TEXT("time: hitches"), FString::FromInt(Frame.Hitches));
+	Notes.Add(TEXT("time: game p95 ms"), FString::Printf(TEXT("%.1f"), FCSFrameTimeStats::Of(GameMs, HitchMs).P95));
+	Notes.Add(TEXT("time: render p95 ms"), FString::Printf(TEXT("%.1f"), FCSFrameTimeStats::Of(RenderMs, HitchMs).P95));
+	Notes.Add(TEXT("time: gpu p95 ms"), FString::Printf(TEXT("%.1f"), FCSFrameTimeStats::Of(GpuMs, HitchMs).P95));
+	Notes.Add(FString::Printf(TEXT("check: frame time p95 within %.1f ms"), FrameBudgetMs), Frame.P95 <= FrameBudgetMs ? TEXT("ok") : TEXT("FAILED"));
 }
 
 void UCSPlaytestRunner::UpdateCamera(float DeltaTime)
