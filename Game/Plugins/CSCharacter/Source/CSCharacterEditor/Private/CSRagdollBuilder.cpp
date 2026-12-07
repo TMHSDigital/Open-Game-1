@@ -64,8 +64,12 @@ namespace
 
 	// Pairs of bodies that overlap in the reference pose never collide with each other (as the
 	// engine's own physics asset creation does), so the ragdoll does not push itself apart.
-	void DisableOverlappingPairs(UPhysicsAsset* PA, USkeletalMesh* Mesh)
+	// The preview component's Bodies must line up with the asset's SkeletalBodySetups, since pairs are
+	// disabled by index: returns why not (empty when they do), so a mismatch fails the build instead
+	// of reporting success with no pair disabled (issue #135). OutDisabled counts the pairs.
+	FString DisableOverlappingPairs(UPhysicsAsset* PA, USkeletalMesh* Mesh, int32& OutDisabled)
 	{
+		OutDisabled = 0;
 		FPreviewScene Scene;
 		UWorld* World = Scene.GetWorld();
 		ASkeletalMeshActor* Actor = World->SpawnActor<ASkeletalMeshActor>(ASkeletalMeshActor::StaticClass(), FTransform::Identity);
@@ -75,6 +79,18 @@ namespace
 		Actor->RegisterAllComponents();
 
 		const TArray<FBodyInstance*> Bodies = Comp->Bodies;
+		if (Bodies.Num() != PA->SkeletalBodySetups.Num())
+		{
+			return FString::Printf(TEXT("The preview of %s has %d bodies for the asset's %d; no collisions could be disabled."),
+				*Mesh->GetName(), Bodies.Num(), PA->SkeletalBodySetups.Num());
+		}
+		for (int32 Index = 0; Index < Bodies.Num(); ++Index)
+		{
+			if (!Bodies[Index] || Bodies[Index]->BodySetup.Get() != PA->SkeletalBodySetups[Index])
+			{
+				return FString::Printf(TEXT("Preview body %d is not the asset's body %d; no collisions could be disabled."), Index, Index);
+			}
+		}
 		for (int32 A = 0; A < Bodies.Num(); ++A)
 		{
 			if (!Bodies[A] || !Bodies[A]->BodySetup.IsValid())
@@ -87,9 +103,11 @@ namespace
 				if (Bodies[B] && Bodies[B]->BodySetup.IsValid() && Bodies[A]->OverlapTestForBody(TM.GetLocation(), TM.GetRotation(), Bodies[B]))
 				{
 					PA->DisableCollision(A, B);
+					++OutDisabled;
 				}
 			}
 		}
+		return FString();
 	}
 }
 
@@ -303,7 +321,13 @@ FCSRagdollBuildResult UCSRagdollBuilder::BuildRagdollPhysicsAsset(USkeletalMesh*
 
 	PA->UpdateBodySetupIndexMap();
 	PA->UpdateBoundsBodiesArray();
-	DisableOverlappingPairs(PA, Mesh);
+	int32 OverlapsDisabled = 0;
+	const FString OverlapProblem = DisableOverlappingPairs(PA, Mesh, OverlapsDisabled);
+	if (!OverlapProblem.IsEmpty())
+	{
+		return Fail(OverlapProblem);
+	}
+	Report += FString::Printf(TEXT("%d overlapping pairs in the reference pose do not collide\n"), OverlapsDisabled);
 
 	Mesh->SetPhysicsAsset(PA);
 	Mesh->MarkPackageDirty();

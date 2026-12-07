@@ -100,21 +100,18 @@ FCSAnimBuildResult UCSAnimGraphBuilder::SetBlendSpace1D(UBlendSpace* BlendSpace,
 		return Fail(TEXT("UBlendSpace has no BlendParameters or SampleData property (engine changed?)."));
 	}
 
-	BlendSpace->Modify();
-	FBlendParameter* Axis = ParamsProp->ContainerPtrToValuePtr<FBlendParameter>(BlendSpace, 0);
-	Axis->DisplayName = AxisName;
-	Axis->Min = 0.f;
-	Axis->Max = AxisMax;
-	Axis->GridNum = 4;
-	Axis->bSnapToGrid = false;
-	Axis->bWrapInput = false;
-
-	for (int32 Index = BlendSpace->GetNumberOfBlendSamples() - 1; Index >= 0; --Index)
+	FStructProperty* SmoothingProp = FindFProperty<FStructProperty>(UBlendSpace::StaticClass(), TEXT("InterpolationParam"));
+	if (!SmoothingProp)
 	{
-		BlendSpace->DeleteSample(Index);
+		return Fail(TEXT("UBlendSpace has no InterpolationParam property (engine changed?)."));
 	}
-	for (const FCSBlendSample& Sample : Samples)
+
+	// Validate every sample before the blend space is touched: a failure part way would leave it
+	// emptied and dirty in a live editor, where Save All writes it (issue #135).
+	const USkeleton* Skeleton = BlendSpace->GetSkeleton();
+	for (int32 Index = 0; Index < Samples.Num(); ++Index)
 	{
+		const FCSBlendSample& Sample = Samples[Index];
 		if (!Sample.Animation)
 		{
 			return Fail(TEXT("A sample has no animation."));
@@ -123,6 +120,36 @@ FCSAnimBuildResult UCSAnimGraphBuilder::SetBlendSpace1D(UBlendSpace* BlendSpace,
 		{
 			return Fail(FString::Printf(TEXT("Sample %s at %.1f is off the axis (0 to %.1f)."), *Sample.Animation->GetName(), Sample.Position, AxisMax));
 		}
+		if (Skeleton && Sample.Animation->GetSkeleton() && !Skeleton->IsCompatibleForEditor(Sample.Animation->GetSkeleton()))
+		{
+			return Fail(FString::Printf(TEXT("Sample %s is on another skeleton than %s."), *Sample.Animation->GetName(), *BlendSpace->GetName()));
+		}
+		for (int32 Other = 0; Other < Index; ++Other)
+		{
+			if (FMath::IsNearlyEqual(Samples[Other].Position, Sample.Position))
+			{
+				return Fail(FString::Printf(TEXT("Two samples at %.1f (%s and %s)."), Sample.Position, *Samples[Other].Animation->GetName(), *Sample.Animation->GetName()));
+			}
+		}
+	}
+
+	BlendSpace->Modify();
+	FBlendParameter* Axis = ParamsProp->ContainerPtrToValuePtr<FBlendParameter>(BlendSpace, 0);
+	Axis->DisplayName = AxisName;
+	Axis->Min = 0.f;
+	Axis->Max = AxisMax;
+	Axis->GridNum = 4;
+	Axis->bSnapToGrid = false;
+	Axis->bWrapInput = false;
+	// No input smoothing: the speed drives the axis directly (the class comment's promise).
+	*SmoothingProp->ContainerPtrToValuePtr<FInterpolationParameter>(BlendSpace, 0) = FInterpolationParameter();
+
+	for (int32 Index = BlendSpace->GetNumberOfBlendSamples() - 1; Index >= 0; --Index)
+	{
+		BlendSpace->DeleteSample(Index);
+	}
+	for (const FCSBlendSample& Sample : Samples)
+	{
 		const int32 Index = BlendSpace->AddSample(Sample.Animation, FVector(Sample.Position, 0.f, 0.f));
 		if (Index == INDEX_NONE)
 		{
@@ -176,6 +203,24 @@ FCSAnimBuildResult UCSAnimGraphBuilder::BuildLocomotionGraph(UAnimBlueprint* Ani
 	if (!Graph)
 	{
 		return Fail(TEXT("The Blueprint has no AnimGraph."));
+	}
+
+	// Validate the inputs before the graph is emptied (issue #135): a failure after that leaves a
+	// gutted, dirty Blueprint in a live editor.
+	for (int32 Index = 0; Index < Poses.Num(); ++Index)
+	{
+		if (!Cast<UBlendSpace>(Poses[Index].Asset) && !Cast<UAnimSequence>(Poses[Index].Asset))
+		{
+			return Fail(FString::Printf(TEXT("Pose %d is neither a blend space nor a sequence."), Index));
+		}
+	}
+	if (!StrideScaleVariable.IsNone() && !FindFProperty<FFloatProperty>(Parent, StrideScaleVariable))
+	{
+		return Fail(FString::Printf(TEXT("Parent class %s has no float %s for the stride scale."), *Parent->GetName(), *StrideScaleVariable.ToString()));
+	}
+	if (!LegYawVariable.IsNone() && !FindFProperty<FFloatProperty>(Parent, LegYawVariable))
+	{
+		return Fail(FString::Printf(TEXT("Parent class %s has no float %s for the leg yaw."), *Parent->GetName(), *LegYawVariable.ToString()));
 	}
 
 	// Keep only the Output Pose node.
