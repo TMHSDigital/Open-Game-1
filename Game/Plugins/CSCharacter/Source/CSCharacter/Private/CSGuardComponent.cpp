@@ -228,24 +228,36 @@ float UCSGuardComponent::ApplyToMovement(UCharacterMovementComponent& Move, floa
 	return Cap;
 }
 
+float UCSGuardComponent::GetAnimationOverrideShare() const
+{
+	const ACSCharacter* Character = GetCharacter();
+	const USkeletalMeshComponent* Body = Character ? Character->GetMesh() : nullptr;
+	const UCSAnimInstance* Anim = Body ? Cast<UCSAnimInstance>(Body->GetAnimInstance()) : nullptr;
+	return IsGuardUp() && BlockClipWeight > 0.f && Anim && Anim->IsBlockShown() ? BlockClipWeight : 0.f;
+}
+
 void UCSGuardComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	const ACSCharacter* Character = GetCharacter();
-	const USkeletalMeshComponent* Body = Character ? Character->GetMesh() : nullptr;
-	const UCSAnimInstance* Anim = Body ? Cast<UCSAnimInstance>(Body->GetAnimInstance()) : nullptr;
 	UCSPhysicsBodyComponent* Physics = Character ? Character->GetPhysicsBody() : nullptr;
+	const UCSStrikeComponent* Strike = Character ? Character->GetStrike() : nullptr;
 	const bool bUp = IsGuardUp();
-	const bool bClip = bUp && BlockClipWeight > 0.f && Anim && Anim->IsBlockShown();
-	if (bClip && Physics)
+	const float Share = GetAnimationOverrideShare();
+	const bool bClip = Share > 0.f;
+	if (Strike && Strike->IsPlayingClip())
 	{
-		Physics->SetAnimationOverride(BlockClipWeight);
+		// The strike owns the override while its clip plays, and hands it back at this share.
+		bShowingClip = bClip;
+	}
+	else if (bClip && Physics)
+	{
+		Physics->SetAnimationOverride(Share);
 		bShowingClip = true;
 	}
 	else if (bShowingClip)
 	{
-		const UCSStrikeComponent* Strike = Character ? Character->GetStrike() : nullptr;
-		if (Physics && !(Strike && Strike->IsPlayingClip()))
+		if (Physics)
 		{
 			Physics->SetAnimationOverride(0.f);
 		}

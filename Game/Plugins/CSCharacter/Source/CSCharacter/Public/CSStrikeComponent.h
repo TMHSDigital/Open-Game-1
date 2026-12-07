@@ -466,6 +466,8 @@ private:
 	void SetClipRate(float Rate);
 	/** Shows the clip on the upper body by Weight (0: the simulation). */
 	void SetAnimationOverride(float Weight);
+	/** The guard's share of the override (UCSGuardComponent::GetAnimationOverrideShare); 0 without a guard. */
+	float GuardShare() const;
 
 	/** How far from the grip a swung weapon starts to be swept, cm: past the fist. */
 	static constexpr float ShaftStartCm = 10.f;

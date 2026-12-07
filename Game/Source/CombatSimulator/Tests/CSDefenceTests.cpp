@@ -13,6 +13,7 @@
 #include "../Run/CSRunSetup.h"
 #include "../Run/CSRunStats.h"
 #include "../Run/CSRunStore.h"
+#include "CSAnimInstance.h"
 #include "CSGuardComponent.h"
 #include "CSMovementTuning.h"
 #include "CSTuningRanges.h"
@@ -278,6 +279,105 @@ bool FCSDefenceBlockAndDodgeTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("Standing still, a dodge steps straight back, most of DodgeSpeed * DodgeSeconds"), Back >= 0.7f * T.DodgeSpeed * T.DodgeSeconds);
 			TestFalse(TEXT("It is over"), Guard->IsDodging());
 			TestEqual(TEXT("And counted once"), Guard->GetDodgeCount(), 1);
+			return true;
+		}
+		}
+	}));
+	EndPlay();
+	return true;
+}
+
+// With the block held, a clip strike's recovery eases the arms back to the guard's share of the
+// animation override and hands it over at that share: the override never dips below it from the
+// start of the recovery until after the strike, whichever of the two components ticks last (issue #136).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCSDefenceStrikeHandsOverrideToGuardTest, "CombatSimulator.CS.Defence.StrikeRecoveryHandsTheArmsToTheGuard", CSDefenceTests::TestFlags)
+bool FCSDefenceStrikeHandsOverrideToGuardTest::RunTest(const FString& Parameters)
+{
+	using namespace CSDefenceTests;
+	StartPlay(this, PlaneMap, 1.5f);
+	struct FRun
+	{
+		int32 Stage = 0;
+		double WallStart = FPlatformTime::Seconds();
+		double GameStart = -1.0;
+		float MinOverride = 1.f;
+		int32 Frames = 0;
+	};
+	TSharedRef<FRun> Run = MakeShared<FRun>();
+
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Run]()
+	{
+		UWorld* World = PlayWorld();
+		ACSCharacter* Player = PlayerCharacter(World);
+		UCSGuardComponent* Guard = Player ? Player->GetGuard() : nullptr;
+		UCSPhysicsBodyComponent* Body = Player ? Player->GetPhysicsBody() : nullptr;
+		UCSStrikeComponent* Strike = Player ? Player->GetStrike() : nullptr;
+		if (FPlatformTime::Seconds() - Run->WallStart > 30.0)
+		{
+			AddError(FString::Printf(TEXT("Stage %d did not finish"), Run->Stage));
+			return true;
+		}
+		if (!Guard || !Body || !Strike)
+		{
+			return false;
+		}
+		if (Run->GameStart < 0.0)
+		{
+			Run->GameStart = World->GetTimeSeconds();
+		}
+		const double Waited = World->GetTimeSeconds() - Run->GameStart;
+		auto Next = [&]() { ++Run->Stage; Run->GameStart = World->GetTimeSeconds(); };
+		switch (Run->Stage)
+		{
+		case 0:
+			Guard->SetBlockHeld(true);
+			Next();
+			return false;
+		case 1:
+		{
+			if (Waited < 1.0)
+			{
+				return false;
+			}
+			const UCSAnimInstance* Anim = Cast<UCSAnimInstance>(Player->GetMesh()->GetAnimInstance());
+			if (!TestTrue(TEXT("Held a second, the block clip shows"), Anim && Anim->IsBlockShown()))
+			{
+				return true;
+			}
+			TestEqual(TEXT("The guard asks for BlockClipWeight"), Guard->GetAnimationOverrideShare(), Guard->BlockClipWeight);
+			TestEqual(TEXT("And the body shows it by that much"), Body->GetAnimationOverride(), Guard->BlockClipWeight);
+			TestTrue(TEXT("A jab starts with the block held"), Player->StrikeWith(ECSStrikeMove::Jab));
+			TestTrue(TEXT("It plays a clip"), Strike->IsPlayingClip());
+			Next();
+			return false;
+		}
+		case 2:
+		{
+			// Watch every frame from the start of the recovery to 0.3 s after the strike.
+			const bool bRecovering = Strike->GetPhase() == ECSStrikePhase::Recover;
+			if (bRecovering || (Strike->GetPhase() == ECSStrikePhase::None && Run->Frames > 0))
+			{
+				Run->MinOverride = FMath::Min(Run->MinOverride, Body->GetAnimationOverride());
+				++Run->Frames;
+			}
+			if (Strike->GetPhase() == ECSStrikePhase::None && Run->Frames > 0)
+			{
+				Next();
+			}
+			return Waited > 5.0 ? (AddError(TEXT("The jab did not end within 5 s")), true) : false;
+		}
+		default:
+		{
+			Run->MinOverride = FMath::Min(Run->MinOverride, Body->GetAnimationOverride());
+			if (Waited < 0.3)
+			{
+				return false;
+			}
+			AddInfo(FString::Printf(TEXT("Lowest override from the recovery on: %.3f over %d frames"), Run->MinOverride, Run->Frames));
+			TestTrue(TEXT("The recovery and the hand-over never drop the arms below the guard's share"),
+				Run->MinOverride >= Guard->BlockClipWeight - 0.01f);
+			TestEqual(TEXT("After the strike the guard's share shows"), Body->GetAnimationOverride(), Guard->BlockClipWeight);
+			Guard->SetBlockHeld(false);
 			return true;
 		}
 		}

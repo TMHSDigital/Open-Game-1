@@ -4,6 +4,7 @@
 
 #include "CSCharacter.h"
 #include "CSCharacterLog.h"
+#include "CSGuardComponent.h"
 #include "CSMovementTuning.h"
 #include "CSPhysicsBodyComponent.h"
 #include "CSStaminaComponent.h"
@@ -369,6 +370,13 @@ void UCSStrikeComponent::StopClip(float BlendOut)
 	ClipMontage.Reset();
 }
 
+float UCSStrikeComponent::GuardShare() const
+{
+	const ACSCharacter* Character = GetCharacter();
+	const UCSGuardComponent* Guard = Character ? Character->GetGuard() : nullptr;
+	return Guard ? Guard->GetAnimationOverrideShare() : 0.f;
+}
+
 void UCSStrikeComponent::SetAnimationOverride(float Weight)
 {
 	const ACSCharacter* Character = GetCharacter();
@@ -438,7 +446,8 @@ void UCSStrikeComponent::SetPhase(ECSStrikePhase NewPhase)
 		}
 		if (Clip)
 		{
-			SetAnimationOverride(0.f);
+			// Hand the override back at the guard's share, which the guard keeps writing from its next tick.
+			SetAnimationOverride(GuardShare());
 			ClipMontage.Reset();
 			Clip = nullptr;
 		}
@@ -776,7 +785,8 @@ void UCSStrikeComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
 	if (Clip && Phase == ECSStrikePhase::Recover)
 	{
 		// Back to the simulation over the recovery, so the body is its own again in the stance.
-		SetAnimationOverride(1.f - FMath::Clamp(PhaseSeconds / FMath::Max(MoveRecoverSeconds(), 0.01f), 0.f, 1.f));
+		// With the block held it eases to the guard's share, not to 0 (issue #136).
+		SetAnimationOverride(FMath::Max(GuardShare(), 1.f - FMath::Clamp(PhaseSeconds / FMath::Max(MoveRecoverSeconds(), 0.01f), 0.f, 1.f)));
 	}
 	if (Phase == ECSStrikePhase::Windup || Phase == ECSStrikePhase::Strike)
 	{

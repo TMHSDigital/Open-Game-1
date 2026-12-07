@@ -164,6 +164,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "CS|Guard", meta = (ClampMin = "0", ClampMax = "1"))
 	float BlockClipWeight = 0.8f;
 
+	/**
+	 * The animation override the guard asks for: BlockClipWeight while the guard is up and the block
+	 * clip shows, else 0. While a strike clip plays the strike owns the override and writes the
+	 * larger of its own weight and this, so the two never write it in the same frame (issue #136).
+	 */
+	float GetAnimationOverrideShare() const;
+
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 private:
