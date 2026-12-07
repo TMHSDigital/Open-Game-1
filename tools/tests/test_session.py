@@ -1,5 +1,7 @@
 import datetime
 import json
+import os
+import time
 import re
 import subprocess
 from pathlib import Path
@@ -642,8 +644,80 @@ def test_end_refuses_a_game_change_without_captures(repo, capsys):
 def test_end_captures_ok_waives_and_says_so(repo, capsys):
     session.start(repo, "Change the game", today=DAY)
     game_commit(repo, "Game/Plugins/CSCharacter/Source/X.cpp", "fix: a thing")
+    # Waiving the captures does not waive the check in the game (issue #147): a play-test does.
+    playtest(repo, "Checks: 5 of 5 passed.")
     assert session.end(repo, today=DAY, captures_ok=True) == 0
     assert "--captures-ok" in capsys.readouterr().err
+
+
+def playtest(repo: Path, checks: str, name: str = "20261122-120000-all") -> Path:
+    """A play-test summary as tools/ue/playtest.ps1 writes it, made now."""
+    summary = repo / "_scratch" / "playtest" / name / "summary.md"
+    summary.parent.mkdir(parents=True, exist_ok=True)
+    summary.write_text(f"# Play-test {name}\n\nScenario `all`, Editor build. Played to the end.\n\n{checks}\n\n"
+                       "Log: no errors, ensures or game warnings.\n", "utf-8")
+    return summary
+
+
+def test_end_refuses_a_game_change_nothing_checked_in_the_game(repo, capsys):
+    # Issue #147: a change reported as working from the build and the tests alone.
+    session.start(repo, "Change the game", today=DAY)
+    game_commit(repo, "Game/Source/CombatSimulator/Thing.cpp", "feat: a thing")
+    assert session.end(repo, today=DAY, captures_ok=True) == 1
+    err = capsys.readouterr().err
+    assert "nothing checked them in the game" in err and "--unchecked-ok" in err
+    assert not list((repo / "docs").glob("devlog/*.md"))
+
+
+def test_end_an_art_change_needs_a_check_too(repo, capsys):
+    session.start(repo, "Rebuild a clip", today=DAY)
+    game_commit(repo, "Art/Characters/Base/Strikes/build_strikes.py", "fix: a clip")
+    assert session.end(repo, today=DAY) == 1
+    assert "Art/Characters/Base/Strikes/build_strikes.py" in capsys.readouterr().err
+
+
+def test_end_a_play_test_older_than_the_change_does_not_count(repo):
+    session.start(repo, "Change the game", today=DAY)
+    old = playtest(repo, "Checks: 5 of 5 passed.")
+    os.utime(old, (1_000_000, 1_000_000))
+    game_commit(repo, "Art/Characters/Base/Strikes/build_strikes.py", "fix: a clip")
+    assert session.end(repo, today=DAY) == 1
+
+
+def test_end_links_the_play_test_in_the_devlog(repo):
+    session.start(repo, "Change the game", today=DAY)
+    game_commit(repo, "Art/Characters/Base/Strikes/build_strikes.py", "fix: a clip")
+    later = time.time() + 5
+    os.utime(playtest(repo, "Checks: 46 of 46 passed."), (later, later))
+    assert session.end(repo, today=DAY) == 0
+    text = only_entry(repo).read_text("utf-8")
+    assert "## Checked in the game" in text
+    assert "Play-test `20261122-120000-all`: Played to the end. Checks: 46 of 46 passed." in text
+    assert "Log: no errors, ensures or game warnings." in text
+
+
+def test_end_unchecked_ok_ends_and_the_devlog_says_so(repo, capsys):
+    session.start(repo, "Change the game", today=DAY)
+    game_commit(repo, "Art/Characters/Base/Strikes/build_strikes.py", "fix: a clip")
+    assert session.end(repo, today=DAY, unchecked_ok=True) == 0
+    assert "--unchecked-ok" in capsys.readouterr().err
+    assert "Not checked in the game: the owner ended the session with `--unchecked-ok`" in only_entry(repo).read_text("utf-8")
+
+
+def test_end_an_uncommitted_change_after_the_play_test_needs_another(repo):
+    session.start(repo, "Change the game", today=DAY)
+    summary = playtest(repo, "Checks: 5 of 5 passed.")
+    os.utime(summary, (2_000_000, 2_000_000))
+    (repo / "Art").mkdir()
+    (repo / "Art/clip.py").write_text("x = 1\n", "utf-8")  # newer than the play-test, not committed
+    assert session.end(repo, today=DAY) == 1
+
+
+def test_end_with_no_game_change_says_so_in_the_devlog(repo):
+    session.start(repo, "Docs", today=DAY)
+    commit(repo, "docs: something")
+    assert session.end(repo, today=DAY) == 0
+    assert "_No game or art change this session._" in only_entry(repo).read_text("utf-8")
 
 
 def test_end_without_game_changes_needs_no_captures(repo):

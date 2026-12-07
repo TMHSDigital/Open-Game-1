@@ -109,6 +109,7 @@ def _render_entry(repo: Path, d: dict) -> str:
         "decisions_list": "\n".join(f"- {x}" for x in decisions) or "_None._",
         "captures": caps,
         "clip_line": f"[Session clip]({clip})" if clip else "_No clip._",
+        "checked": d.get("checked") or "_Not recorded._",
     })
 
 
@@ -312,6 +313,68 @@ def game_changes(repo: Path, state: dict) -> list[str]:
             if p.startswith(GAME_PATHS) and not p.endswith(".md")]
 
 
+# What only a look at the running game can check (issue #147): a session that changed any of it
+# ends with a play-test or captures made after the last such change. Config is left out for the
+# same reason as above.
+INGAME_PATHS = ("Game/", "Art/")
+
+
+def ingame_changes(repo: Path, state: dict) -> list[str]:
+    """Files under Game/ or Art/ changed this session, except config and docs."""
+    return [p for p in _changed_paths(repo, state["start_sha"])
+            if p.startswith(INGAME_PATHS) and not p.startswith("Game/Config/") and not p.endswith(".md")]
+
+
+def _last_change_time(repo: Path, state: dict, paths: list[str]) -> float:
+    """When the newest of these changes was made: its commit time, or a file's own time while it is
+    uncommitted. 0 for none."""
+    newest = 0.0
+    if paths and state["start_sha"] != EMPTY_TREE:
+        stamp = _git(repo, "log", "-1", "--format=%ct", f"{state['start_sha']}..HEAD", "--", *paths, check=False)
+        newest = float(stamp) if stamp.strip().isdigit() else 0.0
+    pending = {line[3:].strip().strip('"') for line in subprocess.run(
+        ["git", "-C", str(repo), "status", "--porcelain"], capture_output=True, text=True,
+        encoding="utf-8").stdout.splitlines() if len(line) > 3}
+    for rel in pending & set(paths):
+        f = repo / rel
+        if f.exists():
+            newest = max(newest, f.stat().st_mtime)
+    return newest
+
+
+def _playtest_evidence(repo: Path, after: float) -> str | None:
+    """The newest play-test summary made after `after`, as one devlog line; None when there is none."""
+    summaries = [p for p in (repo / "_scratch" / "playtest").glob("*/summary.md") if p.stat().st_mtime > after]
+    if not summaries:
+        return None
+    newest = max(summaries, key=lambda p: p.stat().st_mtime)
+    text = newest.read_text("utf-8", errors="replace")
+    facts = [line.strip() for line in text.splitlines()
+             if line.startswith(("Checks:", "Log:")) or "Played to the end" in line or "DID NOT FINISH" in line]
+    played = next((f.split(". ", 1)[-1] for f in facts if "Played to the end" in f or "DID NOT FINISH" in f), "")
+    rest = [f for f in facts if f.startswith(("Checks:", "Log:"))]
+    return f"Play-test `{newest.parent.name}`: " + " ".join(x for x in [played, *rest] if x)
+
+
+def ingame_check(repo: Path, state: dict, capture: bool, capture_dir: Path | None) -> tuple[list[str], str | None]:
+    """The session's game or art changes, and what checked them in the game after the last one
+    (a devlog line), or None when nothing did."""
+    changed = ingame_changes(repo, state)
+    if not changed:
+        return changed, "_No game or art change this session._"
+    after = _last_change_time(repo, state, changed)
+    found = _playtest_evidence(repo, after)
+    if found:
+        return changed, found
+    if capture:
+        return changed, "Captures of the current build, taken as the session ended."
+    if capture_dir:
+        shots = [p for p in Path(capture_dir).glob("*.png") if p.stat().st_mtime > after]
+        if shots:
+            return changed, f"Captures made after the last change ({len(shots)} stills)."
+    return changed, None
+
+
 def stale_docs(repo: Path, state: dict) -> list[str]:
     """What the docs still say wrong at the end of a session; empty when they are up to date.
 
@@ -341,7 +404,7 @@ def end(repo: Path, capture: bool = False, clip: Path | None = None,
         contact_sheet: Path | None = None, capture_dir: Path | None = None,
         commit: bool = True, co_author: str | None = None,
         today: datetime.date | None = None, no_ocr_ok: bool = False, docs_ok: bool = False,
-        captures_ok: bool = False) -> int:
+        captures_ok: bool = False, unchecked_ok: bool = False) -> int:
     repo = Path(repo)
     if clip and not Path(clip).is_file():
         print(f"og session: clip not found: {clip}", file=sys.stderr)
@@ -384,6 +447,22 @@ def end(repo: Path, capture: bool = False, clip: Path | None = None,
             return 1
         print(f"NOTE: --captures-ok: ending without captures although {len(game)} game file(s) "
               "changed.", file=sys.stderr)
+    changed, checked = ingame_check(repo, state, capture, capture_dir)
+    if checked is None:
+        if not unchecked_ok:
+            print(f"og session: {len(changed)} game or art file(s) changed this session (for example "
+                  f"{changed[0]}) and nothing checked them in the game since: no play-test summary "
+                  "(_scratch/playtest/*/summary.md) and no captures newer than the last change.",
+                  file=sys.stderr)
+            print("Refusing to end the session unchecked; nothing written. Run the play-test "
+                  "(pwsh tools/ue/playtest.ps1) or end with --capture, or pass --unchecked-ok if the "
+                  "owner says to end anyway (the devlog then says so).", file=sys.stderr)
+            return 1
+        print(f"NOTE: --unchecked-ok: ending although {len(changed)} game or art file(s) were not "
+              "checked in the game.", file=sys.stderr)
+        checked = ("Not checked in the game: the owner ended the session with `--unchecked-ok` "
+                   f"after {len(changed)} game or art file(s) changed.")
+    state = {**state, "checked": checked}
 
     # 1. gather and scan source images before anything is written to docs/.
     sources: list[tuple[str, Path]] = []
@@ -458,7 +537,7 @@ def _end_staged(repo, stage, state, warning, sources, cdir, capture, clip, commi
     data = {"id": sid, "goal": state.get("goal", ""), "start_sha": start_sha,
             "end_sha": end_sha, "commits": [c[0] for c in commits],
             "decisions": _decisions([c[1] for c in commits]), "captures": captures,
-            "clip": clip_url, "warning": warning}
+            "clip": clip_url, "warning": warning, "checked": state.get("checked", "")}
     entry = _find_entry(repo, sid) or (
         repo / "docs" / "devlog" / f"{sid}-{state.get('slug') or 'session'}.md")
     staged_entry = stage / "entry.md"
@@ -579,7 +658,8 @@ def _run_session(args) -> int:
         return end(repo, capture=args.capture, clip=args.clip,
                    contact_sheet=args.contact_sheet, capture_dir=args.capture_dir,
                    commit=not args.no_commit, co_author=args.co_author,
-                   no_ocr_ok=args.no_ocr_ok, docs_ok=args.docs_ok, captures_ok=args.captures_ok)
+                   no_ocr_ok=args.no_ocr_ok, docs_ok=args.docs_ok, captures_ok=args.captures_ok,
+                   unchecked_ok=args.unchecked_ok)
     except SessionError as exc:
         print(f"og session: {exc}", file=sys.stderr)
         return 1
@@ -613,6 +693,9 @@ def add_parser(sub) -> None:
     e.add_argument("--no-commit", action="store_true")
     e.add_argument("--docs-ok", action="store_true",
                    help="end even though the docs look out of date (owner's call)")
+    e.add_argument("--unchecked-ok", action="store_true",
+                   help="end although game or art files changed and no play-test or capture since "
+                        "checked them (owner's decision; the devlog says so)")
     e.add_argument("--captures-ok", action="store_true",
                    help="end without captures although the game changed (owner's call)")
     e.add_argument("--co-author", help="full 'Co-Authored-By: ...' trailer line")

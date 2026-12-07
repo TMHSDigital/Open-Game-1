@@ -23,6 +23,10 @@ clip: {{clip}}
 
 {{decisions_list}}
 
+## Checked in the game
+
+{{checked}}
+
 ## Captures
 
 {{captures}}
