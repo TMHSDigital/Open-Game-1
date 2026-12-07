@@ -30,17 +30,40 @@ namespace CSWeaponTests
 	using namespace CSPlayRig;
 	constexpr EAutomationTestFlags TestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter;
 
+	/**
+	 * The stage a latent test is at. Waits within a stage are in game time, so a stage gets the same
+	 * number of game seconds (physics settling, a get-up, a strike) however slowly a loaded machine
+	 * draws frames (issue #150); the time-out is on the wall clock.
+	 */
 	struct FStage
 	{
 		int32 Stage = 0;
-		double StageStart = 0.0;
+		double StageStart = FPlatformTime::Seconds();
+		double GameStart = -1.0;
 		TWeakObjectPtr<ACSWeapon> A, B, C;
 		void Next()
 		{
 			++Stage;
 			StageStart = FPlatformTime::Seconds();
+			const UWorld* World = PlayWorld();
+			GameStart = World ? World->GetTimeSeconds() : -1.0;
 		}
-		double Waited() const { return FPlatformTime::Seconds() - StageStart; }
+		/** Game seconds since the stage began (counted from the first frame with a play world). */
+		double Waited()
+		{
+			const UWorld* World = PlayWorld();
+			if (!World)
+			{
+				return 0.0;
+			}
+			if (GameStart < 0.0)
+			{
+				GameStart = World->GetTimeSeconds();
+			}
+			return World->GetTimeSeconds() - GameStart;
+		}
+		/** Wall-clock seconds since the stage began: for time-outs only. */
+		double WallWaited() const { return FPlatformTime::Seconds() - StageStart; }
 	};
 
 	const FCSWeaponData& Pipe() { return *FCSWeaponData::Find(TEXT("rusty_pipe")); }
@@ -96,14 +119,13 @@ bool FCSWeaponsHoldingTest::RunTest(const FString& Parameters)
 	UCSRunStore::bUseFile = false;
 	StartPlay(this, PlaneMap, 1.5f);
 	TSharedRef<FStage> S = MakeShared<FStage>();
-	S->StageStart = FPlatformTime::Seconds();
 
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, S]()
 	{
 		UWorld* World = PlayWorld();
 		ACSGameMode* Mode = World ? Cast<ACSGameMode>(World->GetAuthGameMode()) : nullptr;
 		UCSRunDirector* Director = Mode ? Mode->GetRunDirector() : nullptr;
-		if (!Director || S->Waited() > 30.0)
+		if (!Director || S->WallWaited() > 30.0)
 		{
 			AddError(FString::Printf(TEXT("Stage %d did not finish"), S->Stage));
 			return true;
@@ -251,14 +273,23 @@ bool FCSWeaponsHoldingTest::RunTest(const FString& Parameters)
 		}
 		case 8:
 		{
-			if (S->Waited() < 0.6)
+			ACSWeapon* A = S->A.Get();
+			ACSWeapon* B = S->B.Get();
+			// The new weapons drop to the floor: wait until both lie still (at most 3 s).
+			const auto Resting = [](const ACSWeapon* W) { return !W || W->GetMeshComponent()->GetPhysicsLinearVelocity().Size() < 5.f; };
+			if (S->Waited() < 0.6 || (S->Waited() < 3.0 && (!Resting(B) || !Resting(S->C.Get()))))
 			{
 				return false;
 			}
-			ACSWeapon* A = S->A.Get();
-			ACSWeapon* B = S->B.Get();
-			TestEqual(TEXT("The pickup in reach in front is the hammer"), Weapons->FindPickup(), B);
-			TestTrue(TEXT("Interact picks it up"), Weapons->Interact());
+			// Say what the player saw when a check below fails, since a full-suite failure cannot be rerun.
+			ACSWeapon* Found = Weapons->FindPickup();
+			const FVector ToB = B ? B->GetMeshComponent()->Bounds.Origin - Player->GetActorLocation() : FVector::ZeroVector;
+			const FString Seen = FString::Printf(TEXT(" (found %s; hammer %.0f cm away at %.0f deg; ragdolled %d, getting up %d, strike phase %d)"),
+				Found ? *Found->GetName() : TEXT("none"), ToB.Size2D(),
+				FMath::RadiansToDegrees(FMath::Acos(FVector::DotProduct(ToB.GetSafeNormal2D(), Player->GetActorForwardVector().GetSafeNormal2D()))),
+				int32(Player->IsRagdolled()), int32(Player->GetPhysicsBody()->IsGettingUp()), int32(Player->GetStrike()->GetPhase()));
+			TestEqual(TEXT("The pickup in reach in front is the hammer") + Seen, Found, B);
+			TestTrue(TEXT("Interact picks it up") + Seen, Weapons->Interact());
 			TestEqual(TEXT("The hammer is held"), Weapons->GetHeldWeapon(), B);
 			TestEqual(TEXT("The pipe was dropped for it"), A->GetState(), ECSWeaponState::Loose);
 			TestNull(TEXT("The dropped pipe has no holder"), A->GetHolder());
@@ -334,7 +365,6 @@ bool FCSWeaponsSwingingTest::RunTest(const FString& Parameters)
 	UCSRunStore::bUseFile = false;
 	StartPlay(this, PlaneMap, 1.5f);
 	TSharedRef<FStage> S = MakeShared<FStage>();
-	S->StageStart = FPlatformTime::Seconds();
 	TSharedRef<float> StraightStamina = MakeShared<float>(0.f);
 	TSharedRef<float> StraightChange = MakeShared<float>(0.f);
 
@@ -343,7 +373,7 @@ bool FCSWeaponsSwingingTest::RunTest(const FString& Parameters)
 		UWorld* World = PlayWorld();
 		ACSGameMode* Mode = World ? Cast<ACSGameMode>(World->GetAuthGameMode()) : nullptr;
 		UCSRunDirector* Director = Mode ? Mode->GetRunDirector() : nullptr;
-		if (!Director || S->Waited() > 30.0)
+		if (!Director || S->WallWaited() > 30.0)
 		{
 			AddError(FString::Printf(TEXT("Stage %d did not finish"), S->Stage));
 			return true;
@@ -603,13 +633,12 @@ bool FCSWeaponsRunHandsOutTest::RunTest(const FString& Parameters)
 	UCSRunStore::bUseFile = false;
 	StartPlay(this, PlaneMap, 1.5f);
 	TSharedRef<FStage> S = MakeShared<FStage>();
-	S->StageStart = FPlatformTime::Seconds();
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, S]()
 	{
 		UWorld* World = PlayWorld();
 		ACSGameMode* Mode = World ? Cast<ACSGameMode>(World->GetAuthGameMode()) : nullptr;
 		UCSRunDirector* Director = Mode ? Mode->GetRunDirector() : nullptr;
-		if (!Director || S->Waited() > 30.0)
+		if (!Director || S->WallWaited() > 30.0)
 		{
 			AddError(FString::Printf(TEXT("Stage %d did not finish"), S->Stage));
 			return true;
@@ -697,14 +726,13 @@ bool FCSWeaponsArmedOpponentTest::RunTest(const FString& Parameters)
 	UCSRunStore::bUseFile = false;
 	StartPlay(this, PlaneMap, 1.5f);
 	TSharedRef<FStage> S = MakeShared<FStage>();
-	S->StageStart = FPlatformTime::Seconds();
 	TSharedRef<bool> bSwung = MakeShared<bool>(false);
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, S, bSwung]()
 	{
 		UWorld* World = PlayWorld();
 		ACSGameMode* Mode = World ? Cast<ACSGameMode>(World->GetAuthGameMode()) : nullptr;
 		UCSRunDirector* Director = Mode ? Mode->GetRunDirector() : nullptr;
-		if (!Director || S->Waited() > 40.0)
+		if (!Director || S->WallWaited() > 40.0)
 		{
 			AddError(FString::Printf(TEXT("Stage %d did not finish (no swing seen)"), S->Stage));
 			return true;
