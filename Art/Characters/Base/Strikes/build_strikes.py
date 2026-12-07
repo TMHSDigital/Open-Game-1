@@ -36,6 +36,8 @@ import bpy
 from mathutils import Matrix, Quaternion, Vector
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import clip_checks  # noqa: E402  (beside this script; Blender does not put it on the path)
 REPO = HERE.parents[3]
 SCRATCH = REPO / "_scratch" / "strikes"
 EXPORT_SCRIPT = REPO / ".claude" / "skills" / "blender-to-unreal-export" / "export_unreal_fbx.py"
@@ -63,6 +65,9 @@ def parse_args():
     p.add_argument("--weapon", help="render previews with this weapon FBX in the right hand (static export, metres)")
     p.add_argument("--keyframed", action="store_true",
                    help="build the strikes from the hand-set key poses even when motion capture cuts exist")
+    p.add_argument("--strict", action="store_true",
+                   help="stop before exporting when a clip check is over its limit (clip_checks.py, issue #143); "
+                        "without it the checks only report")
     return p.parse_args(argv)
 
 
@@ -1060,6 +1065,99 @@ def build(arm, only, keyframed=False):
     return meta
 
 
+# --------------------------------------------------------------------------------------------
+# Checks (issue #143): every frame of every clip built, as keyed, against clip_checks' rules
+
+
+def check_clips(arm, meta, findings):
+    """Poses each built clip frame by frame and records stretch, joint, floor, slide and
+    self-intersection numbers in findings (clip_checks.Findings)."""
+    bones = arm.data.bones
+    pb = arm.pose.bones
+    rules = clip_checks.joint_rules()
+
+    def body_parent(name):
+        b = bones[name].parent
+        while b is not None and b.name not in rules:
+            b = b.parent
+        return None if b is None else b.name
+
+    joints = {name: (body_parent(name), rule) for name, rule in rules.items() if name in bones and body_parent(name)}
+    rest = {b.name: b.matrix_local.copy() for b in bones}
+    stretch = [(b.name, b.parent.name, (b.head_local - b.parent.head_local).length) for b in bones
+               if b.parent is not None and b.parent.name != "root" and not b.name.startswith("ik_")]
+    feet = [n for n in ("foot_l", "foot_r", "ball_l", "ball_r") if n in bones]
+    toes = [n for n in ("ball_l", "ball_r") if n in bones]
+    rot = {n: rest[n].to_3x3() for n in rest}
+    for name in meta:
+        action = bpy.data.actions.get(name)
+        if action is None:
+            continue
+        arm.animation_data.action = action
+        loop = meta[name].get("loop", False)
+        planted = {}
+        for f in range(meta[name]["frames"]):
+            bpy.context.scene.frame_set(f)
+            m = {n: pb[n].matrix for n in rest}
+            # Stretch: no bone moves away from or toward its parent.
+            for child, parent, rest_cm in stretch:
+                posed_cm = (m[child].translation - m[parent].translation).length
+                findings.note(name, "stretch", abs(posed_cm - rest_cm), "cm", f, child,
+                              max(clip_checks.STRETCH_CM, clip_checks.STRETCH_SHARE * rest_cm))
+            # Joints: inside the ragdoll's limits (past them by at most JOINT_DEG).
+            for bone, (parent, rule) in joints.items():
+                P, B = m[parent].to_3x3(), m[bone].to_3x3()
+                Pr, Br = rot[parent], rot[bone]
+                local, rest_local = P.inverted() @ B.col[1], Pr.inverted() @ Br.col[1]
+                rel = ((P.inverted() @ B) @ (Pr.inverted() @ Br).inverted()).to_quaternion()
+                twist = abs(clip_checks.twist_deg(tuple(rel), tuple(rest_local.normalized())))
+                findings.note(name, "joint twist", twist - rule["twist"], "deg past the limit", f, bone, clip_checks.JOINT_DEG)
+                if rule["hinge"]:
+                    bend = clip_checks.angle_deg(tuple(P.col[1]), tuple(B.col[1]))
+                    findings.note(name, "joint bend", bend - rule["flex"], "deg past the limit", f, bone, clip_checks.JOINT_DEG)
+                elif rule["cone"]:
+                    centre, axis, swing2 = rule["cone"]
+                    c = Pr.inverted() @ Vector(centre)
+                    a = None if axis is None else tuple(Pr.inverted() @ Vector(axis))
+                    excess = clip_checks.cone_excess_deg(tuple(local), tuple(c), rule["swing"], swing2, a)
+                    findings.note(name, "joint swing", excess, "deg past the limit", f, bone, clip_checks.JOINT_DEG)
+                else:
+                    swing = clip_checks.angle_deg(tuple(local), tuple(rest_local))
+                    findings.note(name, "joint swing", swing - rule["swing"], "deg past the limit", f, bone, clip_checks.JOINT_DEG)
+            # Floor: no ankle, ball or toe below its standing height.
+            for n in feet:
+                findings.note(name, "floor", bones[n].head_local.z - m[n].translation.z, "cm under", f, n, clip_checks.FLOOR_CM)
+            for n in toes:
+                toe = m[n] @ Vector((0.0, bones[n].length, 0.0))
+                findings.note(name, "floor", bones[n].tail_local.z - toe.z, "cm under", f, n + " tip", clip_checks.FLOOR_CM)
+            # Slide: a planted ball of the foot stays put (a looping clip walks in place, so it slides by design).
+            for n in toes:
+                at = m[n].translation
+                down = at.z <= bones[n].head_local.z + clip_checks.PLANT_CM
+                if not loop and down and n in planted:
+                    findings.note(name, "slide", math.hypot(at.x - planted[n].x, at.y - planted[n].y), "cm a frame", f, n, clip_checks.SLIDE_CM)
+                if down:
+                    planted[n] = at.copy()
+                else:
+                    planted.pop(n, None)
+            # Self-intersection: fists, wrists and forearms stay out of the head and the torso.
+            head = m["head"].translation + m["head"].to_3x3().col[1].normalized() * clip_checks.HEAD_UP_CM
+            spine_a, spine_b = m["spine_02"].translation, m["spine_05"].translation
+            for side in ("l", "r"):
+                points = {
+                    f"fist_{side}": m[f"middle_01_{side}"].translation,
+                    f"wrist_{side}": m[f"hand_{side}"].translation,
+                    f"forearm_{side}": (m[f"lowerarm_{side}"].translation + m[f"hand_{side}"].translation) * 0.5,
+                }
+                for label, p in points.items():
+                    findings.note(name, "into the head", clip_checks.HEAD_RADIUS_CM - (p - head).length, "cm deep", f, label, 0.0)
+                    depth = clip_checks.TORSO_RADIUS_CM - clip_checks.point_segment_distance(tuple(p), tuple(spine_a), tuple(spine_b))
+                    findings.note(name, "into the torso", depth, "cm deep", f, label, 0.0)
+        for line in findings.lines(name):
+            print(line)
+    arm.animation_data.action = None
+
+
 def grip_matrix(arm):
     """Where a held weapon sits, in world space, from the posed right hand: the shaft runs across the
     closed fist along the knuckle line (pinky to index, +X toward the index), inside the fist a
@@ -1205,6 +1303,14 @@ def main():
                     m.show_viewport = not not args.render  # skinning only matters for the previews
     bpy.context.scene.render.fps = FPS
     meta = build(arm, only, args.keyframed)
+    findings = clip_checks.Findings()
+    check_clips(arm, meta, findings)
+    for line in findings.failed:
+        print(line)
+    if findings.failed and args.strict:
+        raise SystemExit(f"STRIKES: {len(findings.failed)} check(s) FAILED; nothing exported (--strict, clip_checks.py, issue #143)")
+    if findings.failed:
+        print(f"STRIKES: {len(findings.failed)} check(s) over their limits; reported only (--strict fails the build)")
     out_dir = HERE if args.install else SCRATCH
     out_dir.mkdir(parents=True, exist_ok=True)
     for o in bpy.data.objects:
