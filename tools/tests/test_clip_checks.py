@@ -35,6 +35,19 @@ def test_the_joint_table_is_read_from_the_import_script():
     assert rules["hand_l"]["cone"] is None
 
 
+def test_anatomy_widens_only_the_ranges_it_names():
+    rules = cc.joint_rules()
+    ragdoll = {bone: twist for bone, _, twist, *_ in cc.ragdoll_tables()[0]}
+    # The shoulder turns further than the ragdoll lets a limp arm (issue #143)...
+    assert ragdoll["upperarm_r"] < 70.0
+    assert rules["upperarm_r"]["twist"] == 70.0 and rules["upperarm_l"]["twist"] == 70.0
+    # ...and every other joint keeps the ragdoll's range.
+    named = {bone for bone, _, _ in cc.ANATOMY}
+    for bone, twist in ragdoll.items():
+        if bone not in named:
+            assert rules[bone]["twist"] == twist
+
+
 def test_twist_is_the_turn_about_the_axis_only():
     up = (0.0, 0.0, 1.0)
     assert cc.twist_deg(quat(up, 30), up) == pytest.approx(30)

@@ -109,6 +109,11 @@ def stance(**over):
     return pose
 
 
+# The ragdoll's joint ranges (clip_checks reads them from the import script), for the build to keep to.
+JOINTS = clip_checks.joint_rules()
+STANCE_FOOT_YAW = {"l": stance()["foot_yaw_l"], "r": stance()["foot_yaw_r"]}
+
+
 def jab():
     peak = stance(
         pelvis=V(0.0, -3.0, -5.5), pelvis_yaw=-36.0, spine_yaw=-14.0, spine_pitch=9.0, spine_roll=-3.0,
@@ -133,9 +138,12 @@ def hook_lead():
                   wrist_l=V(22.0, -28.0, 144.0), elbow_l=V(70.0, -10.0, 150.0), palm_l=V(-0.3, 0.0, -1.0))
     peak = stance(
         pelvis=V(-1.0, -8.0, -7.0), pelvis_yaw=-62.0, spine_yaw=-26.0, spine_pitch=14.0, spine_roll=-4.0,
-        clav_l=10.0, wrist_l=V(-3.0, -57.0, 148.0), elbow_l=V(70.0, -40.0, 160.0), palm_l=V(0.0, 0.3, -1.0),
+        clav_l=10.0, wrist_l=V(-3.0, -57.0, 148.0), elbow_l=V(70.0, -40.0, 160.0), palm_l=V(0.4, 0.3, -1.0),
         wrist_r=V(-10.0, -18.0, 147.0),
-        foot_yaw_l=-65.0, heel_l=18.0, knee_l=V(-10.0, -70.0, 50.0))
+        foot_yaw_l=-65.0, heel_l=18.0, knee_l=V(-10.0, -70.0, 50.0),
+        # The head turns part of the way with the shoulders (a neck turns about 80 degrees at most):
+        # eyes still on the opponent, chin tucked behind the lead shoulder.
+        head_yaw=-35.0)
     return [(0, stance(), "inout"), (3, load, "out"), (7, peak, "inout"), (8, peak, "inout"), (18, stance(), None)], (5, 8)
 
 
@@ -205,6 +213,9 @@ FULLBODY_CLIPS = (("A_Strike_Jab", "jab"), ("A_Strike_Cross", "cross"),
 FULLBODY_TRAVEL_CM = 15.0
 # A captured foot counts as planted below this height over its lowest, cm, and slower than this, cm/s.
 PLANT_HEIGHT_CM, PLANT_SPEED_CM_S = 4.0, 40.0
+# A plant broken for this many frames or fewer, with the foot still low, is one plant; a held foot
+# eases from and back to the captured path over PLANT_BLEND_FRAMES frames.
+PLANT_GAP_FRAMES, PLANT_BLEND_FRAMES = 3, 4
 # Where the captured kick's ball of the foot is steered at full extension (character space, cm): to
 # the body at hip height, where the game's kick counts and a crouched target can be reached; the
 # capture is a high martial-arts kick.
@@ -690,8 +701,10 @@ class Rig:
                 # the foot about the ball.
                 heel = math.radians(pose[f"heel_{side}"])
                 lift = Matrix.Rotation(heel, 3, yaw @ Vector((1.0, 0.0, 0.0)))
-                ankle_xy = pose[f"ankle_{side}"]
-                ball = ankle_xy + yaw @ (ball_rest - ankle_rest)
+                # The ankle target is where the ankle stands with the stance's toe direction, so a foot
+                # that turns pivots on the ball, which stays where it is (issue #143).
+                home_yaw = Matrix.Rotation(math.radians(STANCE_FOOT_YAW[side]), 3, "Z")
+                ball = pose[f"ankle_{side}"] + home_yaw @ (ball_rest - ankle_rest)
                 ankle = ball + lift @ (yaw @ (ankle_rest - ball_rest))
                 self.two_bone(f"thigh_{side}", f"calf_{side}", ankle, pose[f"knee_{side}"])
                 self.orient(f"foot_{side}", lift @ yaw @ (ball_rest - ankle_rest), lift @ yaw @ UP,
@@ -708,6 +721,8 @@ class Rig:
         for name, q in self.fist_basis.items():
             self.pb[name].rotation_quaternion = q
         self.update()
+        for side in ("l", "r"):
+            self.share_wrist_twist(side)
 
     def _rest_dir(self, name):
         b = self.arm.data.bones[name]
@@ -787,8 +802,12 @@ class Rig:
             shift = [Vector((0.0, 0.0, 0.0))] * n
         travel_k = 1.0
         if not loop:
-            moved = max(math.hypot(r.x - roots[0].x, r.y - roots[0].y) for r in roots) * leg / seg["meta"]["leg_cm"]
+            # The step the boxer keeps (where the body ends up), not how far it leans on the way: a
+            # kick's hips go out over the standing foot and come back, and cutting that would pull
+            # the standing leg out from under the body.
+            moved = math.hypot(roots[-1].x - roots[0].x, roots[-1].y - roots[0].y) * leg / seg["meta"]["leg_cm"]
             travel_k = min(1.0, FULLBODY_TRAVEL_CM / max(moved, 1e-3))
+            print(f"STRIKES travel: kept {travel_k:.2f} of the step ({moved:.1f} cm)")
         prep = {"q": q, "scale": leg / seg["meta"]["leg_cm"], "dz": 0.0, "order": self.order(), "travel_k": travel_k,
                 "yaw": [Matrix.Rotation(math.radians(a), 3, "Z") for a in yaw], "shift": shift,
                 "curl": 1.0 if not loop or seg["meta"].get("align") else LOCO_HAND_CURL}
@@ -827,17 +846,163 @@ class Rig:
             self.pb[name].matrix_basis = basis
         self.update()
 
-    def lock_foot(self, side, target):
-        """Bend the leg so the ankle stays at target (a planted foot), keeping the foot's own turn."""
+    def lock_foot(self, side, target, follow_calf=False):
+        """Bend the leg so the ankle reaches target. A planted foot keeps its own turn in the world
+        (the sole stays where it is); with follow_calf the foot turns with the shin instead (a
+        kicking foot steered through the air keeps its captured angle at the ankle)."""
         foot = self.pb[f"foot_{side}"].matrix.to_3x3()
+        calf = self.pb[f"calf_{side}"].matrix.to_3x3()
         knee = self.head(f"calf_{side}")
         hip = self.head(f"thigh_{side}")
         pole = knee + (knee - (hip + target) * 0.5).normalized() * 10.0
         self.two_bone(f"thigh_{side}", f"calf_{side}", target, pole)
+        if follow_calf:
+            foot = self.pb[f"calf_{side}"].matrix.to_3x3() @ calf.inverted() @ foot
         m = foot.to_4x4()
         m.translation = self.head(f"foot_{side}")
         self.pb[f"foot_{side}"].matrix = m
         self.update()
+
+    def _relative(self, parent, bone):
+        """(bone's turn from its rest relative to parent as a quaternion, bone's rest direction in the
+        parent's rest frame), as clip_checks measures a joint."""
+        P, B = self.pb[parent].matrix.to_3x3(), self.pb[bone].matrix.to_3x3()
+        Pr, Br = self.rest[parent].to_3x3(), self.rest[bone].to_3x3()
+        rel = ((P.inverted() @ B) @ (Pr.inverted() @ Br).inverted()).to_quaternion()
+        return rel, (Pr.inverted() @ Br.col[1]).normalized(), P, Pr
+
+    def share_wrist_twist(self, side):
+        """Move the hand's turn about the forearm past what the ragdoll's wrist allows onto the forearm
+        bone (issue #143): the rig turns the forearm at the wrist, the ragdoll at the elbow, so a
+        pronated fist looked like a wrung wrist. The hand stays where and how it is in the world."""
+        lower, hand = f"lowerarm_{side}", f"hand_{side}"
+        keep = JOINTS[hand]["twist"]
+        for _ in range(2):
+            rel, axis, _, _ = self._relative(lower, hand)
+            twist = clip_checks.twist_deg(tuple(rel), tuple(axis))
+            excess = twist - max(-keep, min(keep, twist))
+            if abs(excess) < 0.5:
+                return
+            saved = self.pb[hand].matrix.copy()
+            self.rotate_about(lower, Matrix.Rotation(math.radians(excess), 3, self.dir(lower)))
+            self.pb[hand].matrix = saved
+            self.update()
+
+    def clamp_ankle(self, side):
+        """Turn a foot back inside the ragdoll's ankle range where the capture or a steer bent it
+        further (issue #143), about the ankle."""
+        calf, foot = f"calf_{side}", f"foot_{side}"
+        limit = JOINTS[foot]["swing"]
+        P, B = self.pb[calf].matrix.to_3x3(), self.pb[foot].matrix.to_3x3()
+        Pr, Br = self.rest[calf].to_3x3(), self.rest[foot].to_3x3()
+        local, rest_local = P.inverted() @ B.col[1], Pr.inverted() @ Br.col[1]
+        angle = math.degrees(local.angle(rest_local, 0.0))
+        if angle > limit:
+            q = local.rotation_difference(rest_local)
+            part = Quaternion().slerp(q, (angle - limit) / angle).to_matrix()
+            self.rotate_about(foot, P @ part @ P.inverted())
+        # And the roll of the foot about its length (the sole on its edge) back to the ragdoll's twist.
+        self.untwist(calf, foot)
+
+    def untwist(self, parent, bone, child=None):
+        """Turn bone about its own length back inside the ragdoll's twist range relative to parent.
+        With child, the child is kept where it is in the world, so the bone above it takes the twist
+        out and the next joint up the chain takes it in (a spine that turns over several bones)."""
+        keep = JOINTS[bone]["twist"]
+        rel, axis, _, _ = self._relative(parent, bone)
+        twist = clip_checks.twist_deg(tuple(rel), tuple(axis))
+        excess = twist - max(-keep, min(keep, twist))
+        if abs(excess) < 0.5:
+            return
+        saved = self.pb[child].matrix.copy() if child else None
+        self.rotate_about(bone, Matrix.Rotation(math.radians(-excess), 3, self.dir(bone)))
+        if saved is not None:
+            self.pb[child].matrix = saved
+            self.update()
+
+    def clamp_elbow(self, side):
+        """Open an elbow the capture bent past the ragdoll's flex, about the hinge (the hand moves out)."""
+        upper, lower = f"upperarm_{side}", f"lowerarm_{side}"
+        flex = JOINTS[lower]["flex"]
+        a, b = self.dir(upper), self.dir(lower)
+        bend = math.degrees(a.angle(b, 0.0))
+        if bend <= flex:
+            return
+        axis = b.cross(a)
+        if axis.length < 1e-6:
+            return
+        self.rotate_about(lower, Matrix.Rotation(math.radians(bend - flex), 3, axis.normalized()))
+
+    def joint_excess(self, parent, bone):
+        """How far bone is past the ragdoll's range relative to parent, degrees, as clip_checks
+        measures it (the larger of twist and swing past their limits; 0 or less is inside)."""
+        rule = JOINTS[bone]
+        rel, axis, P, Pr = self._relative(parent, bone)
+        twist = abs(clip_checks.twist_deg(tuple(rel), tuple(axis))) - rule["twist"]
+        B, Br = self.pb[bone].matrix.to_3x3(), self.rest[bone].to_3x3()
+        local, rest_local = P.inverted() @ B.col[1], Pr.inverted() @ Br.col[1]
+        if rule["cone"]:
+            centre, cone_axis, swing2 = rule["cone"]
+            a = None if cone_axis is None else tuple(Pr.inverted() @ Vector(cone_axis))
+            swing = clip_checks.cone_excess_deg(tuple(local), tuple(Pr.inverted() @ Vector(centre)), rule["swing"], swing2, a)
+        else:
+            swing = math.degrees(local.angle(rest_local, 0.0)) - rule["swing"]
+        return max(twist, swing)
+
+    def settle_knee(self, side, parent="pelvis"):
+        """Swing the leg about the hip-to-ankle line to where the hip is furthest inside its range
+        (issue #143): the ankle stays where it is, the knee points another way, the foot turns with
+        the leg. Any knee position on that circle reaches the same ankle."""
+        thigh, foot = f"thigh_{side}", f"foot_{side}"
+        hip, ankle = self.head(thigh), self.head(foot)
+        axis = ankle - hip
+        if axis.length < 1e-3:
+            return
+        axis.normalize()
+        start = self.save_leg(side)
+        best, best_score = 0.0, self.joint_excess(parent, thigh)
+        for deg in range(-60, 61, 2):
+            if not deg:
+                continue
+            self.restore_leg(side, start)
+            self.rotate_about(thigh, Matrix.Rotation(math.radians(deg), 3, axis), pivot=hip)
+            score = self.joint_excess(parent, thigh)
+            if score < best_score - 0.5:
+                best, best_score = deg, score
+        self.restore_leg(side, start)
+        if best:
+            self.rotate_about(thigh, Matrix.Rotation(math.radians(best), 3, axis), pivot=hip)
+
+    def save_leg(self, side):
+        return [(n, self.pb[n].matrix.copy()) for n in (f"thigh_{side}", f"calf_{side}", f"foot_{side}", f"ball_{side}")]
+
+    def restore_leg(self, side, saved):
+        for name, m in saved:
+            self.pb[name].matrix = m
+            self.update()
+
+    def toe_tip(self, side):
+        b = self.arm.data.bones[f"ball_{side}"]
+        return self.pb[f"ball_{side}"].matrix @ Vector((0.0, b.length, 0.0))
+
+    def keep_above_floor(self, side):
+        """Lift a foot that the capture or a lock put through the floor (issue #143): the ankle and
+        the ball no lower than they stand, then the toes bent up at the ball until the tip is too."""
+        b = self.arm.data.bones[f"ball_{side}"]
+        under = max(self.rest_head(f"foot_{side}").z - self.head(f"foot_{side}").z,
+                    self.rest_head(f"ball_{side}").z - self.head(f"ball_{side}").z)
+        if under > 0.0:
+            self.lock_foot(side, self.head(f"foot_{side}") + Vector((0.0, 0.0, under)))
+        tip = self.toe_tip(side)
+        floor = b.tail_local.z
+        if tip.z < floor:
+            head = self.head(f"ball_{side}")
+            rise = floor - head.z
+            if abs(rise) < b.length:
+                flat = Vector((tip.x - head.x, tip.y - head.y, 0.0))
+                if flat.length > 1e-3:
+                    flat = flat.normalized() * math.sqrt(b.length ** 2 - rise ** 2)
+                    self.aim(f"ball_{side}", head + flat + Vector((0.0, 0.0, rise)))
 
     def steer_fist(self, side, target):
         """Bend the punching arm so the wrist reaches target, keeping the hand's own turn."""
@@ -878,37 +1043,142 @@ def fullbody_frames(rig, name):
     travel_pk = max((wrist[pk] - wrist[0]).length, 1.0)
     ankle = [Vector(p) for p in seg["joints"]["ankle_" + hand]]
     ankle_pk = max((ankle[pk] - ankle[0]).length, 1.0)
-    # Which frames each captured foot is planted on (low and still).
-    planted = {}
-    for side in ("l", "r"):
-        a = [Vector(p) for p in seg["joints"]["ankle_" + side]]
-        low = min(p.z for p in a)
-        planted[side] = [a[i].z < low + PLANT_HEIGHT_CM and
-                         (Vector((a[min(i + 1, n - 1)].x - a[max(i - 1, 0)].x, a[min(i + 1, n - 1)].y - a[max(i - 1, 0)].y)).length * FPS / 2.0) < PLANT_SPEED_CM_S
-                         for i in range(n)]
-    locks = {"l": None, "r": None}
-    for i in range(n):
+    targets = ball_targets(rig, seg, prep)
+
+    def pose(i, kick_steer):
         rig.pose_fullbody(seg, i, prep)
         for side in ("l", "r"):
-            if planted[side][i]:
-                if locks[side] is None:
-                    locks[side] = rig.head(f"foot_{side}")
-                else:
-                    rig.lock_foot(side, locks[side])
-            else:
-                locks[side] = None
-        if kick_steer is not None and not planted[hand][i]:
+            target = targets[side][i]
+            # Twice: the lock bends the leg, which changes the ankle's angle the clamp kept to.
+            for _ in range(2 if target is not None else 1):
+                rig.clamp_ankle(side)
+                if target is not None:
+                    # Keep the foot's captured turn and move the ankle so the ball lands on its
+                    # target: a planted foot pivots on the ball, as a boxer's does.
+                    rig.lock_foot(side, target - (rig.head(f"ball_{side}") - rig.head(f"foot_{side}")))
+        if kick_steer is not None and targets[hand][i] is None:
             share = min((ankle[i] - ankle[0]).length / ankle_pk, 1.0)
             if i > pk:
                 share = min(share, max(0.0, 1.0 - (i - pk) / max(n - 1 - pk, 1)))
-            rig.lock_foot(hand, rig.head(f"foot_{hand}") + kick_steer * share)
+            push = kick_steer * share
+            # Down by at most half the foot's height: a foot leaving the floor is not pushed back
+            # onto it and dragged.
+            height = rig.head(f"ball_{hand}").z - rig.rest_head(f"ball_{hand}").z
+            push.z = max(push.z, -0.5 * max(height, 0.0))
+            # The ball goes where it is steered, the ankle kept in range: the foot turns with the shin,
+            # so where the ball sits off the ankle changes as the leg moves; a few passes settle it.
+            # Each pass starts from the captured leg, so the turns of one pass do not pile onto the next.
+            ball = rig.head(f"ball_{hand}") + push
+            leg = rig.save_leg(hand)
+            rig.clamp_ankle(hand)
+            offset = rig.head(f"ball_{hand}") - rig.head(f"foot_{hand}")
+            for _ in range(3):
+                rig.restore_leg(hand, leg)
+                rig.clamp_ankle(hand)
+                rig.lock_foot(hand, ball - offset, follow_calf=True)
+                offset = rig.head(f"ball_{hand}") - rig.head(f"foot_{hand}")
+            rig.untwist(f"thigh_{hand}", f"calf_{hand}")
+            rig.settle_knee(hand)
+        for side in ("l", "r"):
+            rig.keep_above_floor(side)
         if steer is not None:
             share = min((wrist[i] - wrist[0]).length / travel_pk, 1.0)
             if i > pk:
                 # Back from the peak the steering lets go as the fist returns to the guard.
                 share = min(share, max(0.0, 1.0 - (i - pk) / max(n - 1 - pk, 1)))
             rig.steer_fist(hand, rig.head(f"hand_{hand}") + steer * share)
+        rig.untwist("pelvis", "spine_01", child="spine_02")
+        for side in ("l", "r"):
+            rig.clamp_elbow(side)
+            rig.share_wrist_twist(side)
+
+    if kick_steer is not None:
+        # The clamps and the knee move the ball a little off where it was steered: pose the peak with
+        # everything and correct the steer by what is left, so the kick lands on KICK_BALL_TARGET.
+        for _ in range(2):
+            pose(pk, kick_steer)
+            kick_steer = kick_steer + (KICK_BALL_TARGET - rig.head(f"ball_{hand}"))
+    for i in range(n):
+        pose(i, kick_steer)
         yield i
+
+
+def plant_spans(low, still, gap=PLANT_GAP_FRAMES, shortest=2):
+    """Frame spans [(first, last, landed)] a foot is planted on: low and still (from `landed`), with
+    short gaps closed (a foot that rocks on its ball for a frame or two stays where it is) and blips
+    dropped, and widened to every frame around it the foot is still low."""
+    down = [a and b for a, b in zip(low, still)]
+    spans = []
+    for i, d in enumerate(down):
+        if not d:
+            continue
+        if spans and i - spans[-1][1] - 1 <= gap and all(low[spans[-1][1] + 1:i]):
+            spans[-1] = (spans[-1][0], i)
+        else:
+            spans.append((i, i))
+    spans = [s for s in spans if s[1] - s[0] + 1 >= shortest]
+    # A foot that has landed stays put until it lifts, and is held from when it gets low: moving
+    # along the floor while low is the capture's slide, not a step.
+    n, out = len(low), []
+    for s, e in spans:
+        first, last = s, e
+        while first > 0 and low[first - 1] and (not out or first - 1 > out[-1][1]):
+            first -= 1
+        while last < n - 1 and low[last + 1]:
+            last += 1
+        if out and first <= out[-1][1] + 1:
+            out[-1] = (out[-1][0], max(out[-1][1], last), out[-1][2])
+        else:
+            out.append((first, last, s))
+    return out
+
+
+def blend_targets(raw, spans, lock_at, frames=PLANT_BLEND_FRAMES):
+    """Per frame, where the ball of a foot goes, or None to leave it as captured: held on its spot
+    through each span, and eased from and back to the captured path over `frames` frames either
+    side, so a foot never jumps when a lock starts or ends (issue #143). lock_at(landed) gives a
+    span's spot from the frame the foot landed on."""
+    n = len(raw)
+    out = [None] * n
+    weight = [0.0] * n
+    offset = [Vector((0.0, 0.0, 0.0)) for _ in range(n)]
+    for s, e, landed in spans:
+        lock = lock_at(landed)
+        for i in range(s, e + 1):
+            out[i] = lock.copy()
+        for i, edge in [(i, s) for i in range(max(0, s - frames), s)] + [(i, e) for i in range(e + 1, min(n, e + frames + 1))]:
+            if out[i] is not None:
+                continue
+            w = 1.0 - abs(i - edge) / (frames + 1)
+            offset[i] += (lock - raw[edge]) * w
+            weight[i] += w
+    for i in range(n):
+        if out[i] is None and weight[i] > 0.0:
+            out[i] = raw[i] + offset[i] / max(weight[i], 1.0)
+    return out
+
+
+def ball_targets(rig, seg, prep):
+    """Where each ball of the foot goes on each frame of a captured strike: held on the floor where it
+    landed while the foot is planted (low on the rig, still in the capture), eased in and out around that."""
+    n = seg["meta"]["frames"]
+    raw = {"l": [], "r": []}
+    for i in range(n):
+        rig.pose_fullbody(seg, i, prep)
+        for side in ("l", "r"):
+            raw[side].append(rig.head(f"ball_{side}"))
+    out = {}
+    for side in ("l", "r"):
+        r = raw[side]
+        floor = rig.rest_head(f"ball_{side}").z
+        low = [p.z < floor + PLANT_HEIGHT_CM for p in r]
+        # Still in the capture's own space: on the rig every frame also turns by the drift taken out.
+        c = [Vector(p) * prep["scale"] for p in seg["joints"]["ball_" + side]]
+        still = [math.hypot(c[min(i + 1, n - 1)].x - c[max(i - 1, 0)].x, c[min(i + 1, n - 1)].y - c[max(i - 1, 0)].y) * FPS / 2.0
+                 < PLANT_SPEED_CM_S for i in range(n)]
+        spans = plant_spans(low, still)
+        out[side] = blend_targets(r, spans, lambda s, r=r, floor=floor: Vector((r[s].x, r[s].y, floor)))
+    return out
 
 
 def loco_keys(rig, name):
@@ -931,6 +1201,12 @@ def loco_keys(rig, name):
             p.rotation_quaternion = Quaternion().slerp(fix, t) @ rot
             p.location = loc + (first[bone][0] - last[bone][0]) * t
         rig.update()
+        rig.untwist("pelvis", "spine_01", child="spine_02")
+        for side in ("l", "r"):
+            rig.clamp_ankle(side)
+            rig.keep_above_floor(side)
+            rig.clamp_elbow(side)
+            rig.share_wrist_twist(side)
         rig.key(i)
     return n, seg["meta"]["stride_cm_s"] * prep["scale"]
 

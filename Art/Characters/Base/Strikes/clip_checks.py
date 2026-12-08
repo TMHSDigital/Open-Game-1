@@ -4,14 +4,15 @@ build_strikes.py poses every frame of every clip it builds and hands the bone po
 rotations to these functions. Each check prints its worst value per clip (ok or OVER), and a value
 over its limit adds a `STRIKES <clip> OVER <check>` line naming the frame and the bone. For now
 they only report: with --strict, a clip over any limit stops the build before anything is
-exported. The current captured clips are over several limits (see issue #143), so --strict
-becomes the default once the tolerances are settled and the clips fixed. The math
+exported. Only the two weapon swings are still over (their grip holds the weapon cocked over the
+shoulder; issue #143), so --strict becomes the default once that grip is redone. The math
 here takes plain sequences (x, y, z) and quaternions (w, x, y, z), so tools/tests can run it
 without Blender.
 
 The joint limits are the ragdoll's: RAGDOLL and CONES are read from
 Game/Content/Python/import_base_character.py, the one place they are written, so a clip is held to
-the same ranges the physics body (and CSPhysicsBodyTests.cpp) uses.
+the same ranges the physics body (and CSPhysicsBodyTests.cpp) uses. ANATOMY lists the few ranges
+where the ragdoll is kept tighter than a body on purpose; there a clip is held to the body's.
 
 Coordinates are the rig's character space: centimetres, the character faces -Y, its left is +X,
 up is +Z. The ragdoll's cone centres are written in the Unreal mesh's space (+Y forward), so -Y
@@ -36,6 +37,14 @@ SLIDE_CM = 1.5            # a planted ball may move this far along the floor in 
 HEAD_RADIUS_CM = 8.0      # the head as a ball around a point 8 cm up the head bone
 HEAD_UP_CM = 8.0
 TORSO_RADIUS_CM = 9.0     # the torso as a capsule along the spine
+
+# Where a clip may go past the ragdoll: (bone, rule, degrees) for joints the ragdoll keeps tighter than
+# a body so a limp body does not look broken. A shoulder turns about 70 degrees inward (a rear hook
+# with the elbow up, a boxer's turned-in jab); the ragdoll's 45 stops a limp arm spinning.
+ANATOMY = (
+    ("upperarm_l", "twist", 70.0),
+    ("upperarm_r", "twist", 70.0),
+)
 
 
 def ragdoll_tables(source: Path = RAGDOLL_SOURCE):
@@ -68,6 +77,9 @@ def joint_rules(source: Path = RAGDOLL_SOURCE):
             centre, axis, swing2 = cones[name]
             cone = (mesh_to_rig(sign, *centre), None if axis is None else mesh_to_rig(sign, *axis), swing2)
         rules[bone] = {"swing": swing, "twist": twist, "hinge": hinge, "flex": flex, "extend": extend, "cone": cone}
+    for bone, rule, degrees in ANATOMY:
+        if bone in rules:
+            rules[bone][rule] = max(rules[bone][rule], degrees)
     return rules
 
 
