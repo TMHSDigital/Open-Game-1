@@ -13,7 +13,9 @@ clip: null
 
 ## Narrative
 
-<!-- narrative -->
+Last session's clip checks found 57 places where the strike, stance and locomotion clips broke their limits; this session fixed the causes in the strike build and left 10. Planted feet were the biggest: the build now holds each ball of the foot on the floor where it landed for as long as the foot stays low and eases it in and out, so a boxer's foot pivots on its ball instead of sliding, and the front kick's standing foot no longer jumps 30 cm in one frame. The kick also needed its standing leg back under the body: the cut on a captured strike's travel now applies to the step the boxer keeps, not to how far the hips lean out over the standing foot. Every captured frame is now kept inside the ragdoll's ranges at the ankles, elbows, lower spine and the kicking knee, and the hand's turn past the wrist's range moves onto the forearm, where the ragdoll carries it. No toe goes through the floor any more. The lead hook's head now turns part of the way with the shoulders.
+
+One tolerance changed. The clip checks hold a shoulder's twist to a body's 70 degrees, because the ragdoll is kept at 45 on purpose. What is left over is the two weapon swings, whose grip holds the weapon cocked over the shoulder, and a few degrees at the kick's hip at full extension. The swings need their grip redone before `--strict` can become the default (issue #143). All 177 Unreal tests and 354 Python tests pass. The full play-test passed 140 of 141 checks; the one failure was a frame-time spike that passed when run again. An earlier full run stopped responding partway through the fight scenario; that scenario passed on its own and in the next full run. Build 0.1.35 is on the development branch.
 
 ## Changes
 
