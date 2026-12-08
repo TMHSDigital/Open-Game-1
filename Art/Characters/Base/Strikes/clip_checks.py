@@ -2,10 +2,8 @@
 
 build_strikes.py poses every frame of every clip it builds and hands the bone positions and
 rotations to these functions. Each check prints its worst value per clip (ok or OVER), and a value
-over its limit adds a `STRIKES <clip> OVER <check>` line naming the frame and the bone. For now
-they only report: with --strict, a clip over any limit stops the build before anything is
-exported. Only the two weapon swings are still over (their grip holds the weapon cocked over the
-shoulder; issue #143), so --strict becomes the default once that grip is redone. The math
+over its limit adds a `STRIKES <clip> OVER <check>` line naming the frame and the bone, and stops
+the build before anything is exported (`--report-only` exports anyway). The math
 here takes plain sequences (x, y, z) and quaternions (w, x, y, z), so tools/tests can run it
 without Blender.
 

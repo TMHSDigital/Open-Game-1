@@ -65,9 +65,9 @@ def parse_args():
     p.add_argument("--weapon", help="render previews with this weapon FBX in the right hand (static export, metres)")
     p.add_argument("--keyframed", action="store_true",
                    help="build the strikes from the hand-set key poses even when motion capture cuts exist")
-    p.add_argument("--strict", action="store_true",
-                   help="stop before exporting when a clip check is over its limit (clip_checks.py, issue #143); "
-                        "without it the checks only report")
+    p.add_argument("--report-only", action="store_true",
+                   help="export even when a clip check is over its limit (clip_checks.py, issue #143); "
+                        "by default an over check stops the build before anything is exported")
     return p.parse_args(argv)
 
 
@@ -721,8 +721,99 @@ class Rig:
         for name, q in self.fist_basis.items():
             self.pb[name].rotation_quaternion = q
         self.update()
+        self.grip_miss = None
+        swing = pose.get("hand_fwd_r") is not None
+        if swing:
+            for side in ("l", "r"):
+                self.settle_arm(side)
+            self.fit_grip("r")
         for side in ("l", "r"):
             self.share_wrist_twist(side)
+        if swing:
+            # The captured swordplay turns the guard hand's forearm, the head and the feet past the
+            # ragdoll's ranges too (issue #143).
+            for side in ("l", "r"):
+                self.untwist(f"upperarm_{side}", f"lowerarm_{side}")
+                self.clamp_ankle(side)
+            self.untwist("spine_05", "head")
+
+    def fit_grip(self, side):
+        """Turn the forearm about its length and the hand at the wrist, inside the ragdoll's ranges
+        (forearm twist, wrist swing and twist), so the held weapon (grip_matrix) points as near as
+        they allow to where the pose aims it, its knuckle side leading as aimed (issue #143). The
+        aim alone bent the wrist up to 124 degrees; a real swing turns the forearm and lets the
+        weapon trail. Sets grip_miss: how far the shaft ends from its aim, degrees."""
+        upper, lower, hand = f"upperarm_{side}", f"lowerarm_{side}", f"hand_{side}"
+        U, L, H = (self.pb[n].matrix.to_3x3() for n in (upper, lower, hand))
+        Ur, Lr, Hr = (self.rest[n].to_3x3() for n in (upper, lower, hand))
+        G = self.arm.matrix_world.to_3x3().inverted() @ grip_matrix(self.arm).to_3x3()
+        shaft_h, lead_h = H.inverted() @ G.col[0], H.inverted() @ G.col[1]
+        want_shaft, want_lead = G.col[0].normalized(), G.col[1].normalized()
+        R0 = Lr.inverted() @ Hr
+        rest_y = R0.col[1].normalized()
+        e1 = rest_y.orthogonal().normalized()
+        e2 = rest_y.cross(e1)
+        fore_ref, fore_axis = Ur.inverted() @ Lr, (Ur.inverted() @ Lr.col[1]).normalized()
+        dl = L.col[1].normalized()
+        fore_keep, hand_keep, swing_keep = JOINTS[lower]["twist"], JOINTS[hand]["twist"], JOINTS[hand]["swing"]
+
+        def fore_ok(a):
+            rel = ((U.inverted() @ Matrix.Rotation(math.radians(a), 3, dl) @ L) @ fore_ref.inverted()).to_quaternion()
+            return abs(clip_checks.twist_deg(tuple(rel), tuple(fore_axis))) <= fore_keep
+
+        def hand_of(a, theta, phi, t):
+            axis = e1 * math.cos(math.radians(phi)) + e2 * math.sin(math.radians(phi))
+            q = Matrix.Rotation(math.radians(theta), 3, axis) @ Matrix.Rotation(math.radians(t), 3, rest_y)
+            return Matrix.Rotation(math.radians(a), 3, dl) @ L @ q @ R0
+
+        def cost(x):
+            h = hand_of(*x)
+            return ((h @ shaft_h).angle(want_shaft, 0.0) + GRIP_LEAD_WEIGHT * (h @ lead_h).angle(want_lead, 0.0))
+
+        feasible = [a for a in range(-180, 180, 10) if fore_ok(a)]
+        if not feasible:
+            return
+        start = [(a, th, ph, t) for a in feasible for th in range(0, int(swing_keep) + 1, 10)
+                 for ph in (range(0, 360, 30) if th else (0,)) for t in (-hand_keep, 0.0, hand_keep)]
+        best = min(start, key=cost)
+        best_cost = cost(best)
+        step = (5.0, 5.0, 15.0, 5.0)
+        for _ in range(5):
+            improved = True
+            while improved:
+                improved = False
+                for i in range(4):
+                    for sgn in (-1.0, 1.0):
+                        x = list(best)
+                        x[i] += sgn * step[i]
+                        x[1] = max(0.0, min(swing_keep, x[1]))
+                        x[3] = max(-hand_keep, min(hand_keep, x[3]))
+                        if not fore_ok(x[0]):
+                            continue
+                        c = cost(x)
+                        if c < best_cost - 1e-6:
+                            best, best_cost, improved = tuple(x), c, True
+            step = tuple(s * 0.5 for s in step)
+        a, theta, phi, t = best
+        self.rotate_about(lower, Matrix.Rotation(math.radians(a), 3, dl))
+        h = hand_of(a, theta, phi, t).to_4x4()
+        h.translation = self.head(hand)
+        self.pb[hand].matrix = h
+        self.update()
+        # The forearm's twist bone takes half the hand's turn about the forearm, as in solve().
+        tw = f"lowerarm_twist_01_{side}"
+        if tw in self.pb:
+            m = (self.pb[lower].matrix.to_3x3() @ Lr.inverted() @ self.rest[tw].to_3x3())
+            m = Matrix.Rotation(math.radians(t * 0.5), 3, self.dir(lower)) @ m
+            m4 = m.to_4x4()
+            m4.translation = self.head(tw)
+            saved = self.pb[hand].matrix.copy()
+            self.pb[tw].matrix = m4
+            self.update()
+            self.pb[hand].matrix = saved
+            self.update()
+        g = self.arm.matrix_world.to_3x3().inverted() @ grip_matrix(self.arm).to_3x3()
+        self.grip_miss = math.degrees(g.col[0].angle(want_shaft, 0.0))
 
     def _rest_dir(self, name):
         b = self.arm.data.bones[name]
@@ -973,6 +1064,67 @@ class Rig:
         if best:
             self.rotate_about(thigh, Matrix.Rotation(math.radians(best), 3, axis), pivot=hip)
 
+    def tip_pelvis(self, side):
+        """Tip the pelvis (and the body above it) back about the line through both hips, and swing the
+        kicking knee again (settle_knee), until the kicking hip is back inside its range, as a kicker
+        leans back at full extension (issue #143). Both feet stay where they are in the world, so the
+        kick lands where it was steered. The least tip that does it, up to TIP_PELVIS_MAX_DEG."""
+        thigh = f"thigh_{side}"
+        if self.joint_excess("pelvis", thigh) <= 0.0:
+            return
+        pivot = self.head("thigh_r")
+        axis = (self.head("thigh_l") - pivot).normalized()
+        legs = self.save_leg("l") + self.save_leg("r")
+        start = self.pb["pelvis"].matrix.copy()
+
+        def trial(deg):
+            self.pb["pelvis"].matrix = start
+            self.update()
+            if deg:
+                self.rotate_about("pelvis", Matrix.Rotation(math.radians(deg), 3, axis), pivot=pivot)
+            self.restore_leg("l", legs[:4])
+            self.restore_leg("r", legs[4:])
+            if deg:
+                self.settle_knee(side)
+            return self.joint_excess("pelvis", thigh)
+
+        best, best_score = 0.0, self.joint_excess("pelvis", thigh)
+        for sign in (1, -1):
+            for deg in range(2, TIP_PELVIS_MAX_DEG + 1, 2):
+                score = trial(deg * sign)
+                if score < best_score - 0.1 or (score <= 0.0 and best_score <= 0.0 and deg < abs(best)):
+                    best, best_score = deg * sign, score
+                if score <= 0.0:
+                    break
+        trial(best)
+
+    def settle_arm(self, side, parent="spine_05"):
+        """Swing an arm about the shoulder-to-wrist line, the elbow pointing another way, to where the
+        shoulder is back inside its range, when it is past it (issue #143); the wrist stays where it is."""
+        upper, wrist_bone = f"upperarm_{side}", f"hand_{side}"
+        if self.joint_excess(parent, upper) <= 0.0:
+            return
+        shoulder, wrist = self.head(upper), self.head(wrist_bone)
+        axis = wrist - shoulder
+        if axis.length < 1e-3:
+            return
+        axis.normalize()
+        start = self.pb[upper].matrix.copy()
+        best, best_score = 0.0, self.joint_excess(parent, upper)
+        for deg in range(-60, 61, 2):
+            if not deg:
+                continue
+            self.pb[upper].matrix = start
+            self.update()
+            self.rotate_about(upper, Matrix.Rotation(math.radians(deg), 3, axis), pivot=shoulder)
+            score = self.joint_excess(parent, upper)
+            if score < best_score - 0.5 or (best_score <= 0.0 and score <= 0.0 and abs(deg) < abs(best)):
+                best, best_score = deg, score
+        self.pb[upper].matrix = start
+        self.update()
+        if best:
+            self.rotate_about(upper, Matrix.Rotation(math.radians(best), 3, axis), pivot=shoulder)
+
     def save_leg(self, side):
         return [(n, self.pb[n].matrix.copy()) for n in (f"thigh_{side}", f"calf_{side}", f"foot_{side}", f"ball_{side}")]
 
@@ -1079,6 +1231,7 @@ def fullbody_frames(rig, name):
                 offset = rig.head(f"ball_{hand}") - rig.head(f"foot_{hand}")
             rig.untwist(f"thigh_{hand}", f"calf_{hand}")
             rig.settle_knee(hand)
+            rig.tip_pelvis(hand)
         for side in ("l", "r"):
             rig.keep_above_floor(side)
         if steer is not None:
@@ -1325,10 +1478,16 @@ def build(arm, only, keyframed=False):
         arm.animation_data.action = action
         last = keys[-1][0]
         digest = source.copy()
+        miss = []
         for f in range(0, last + 1):
             rig.solve(pose_at(keys, f))
+            if rig.grip_miss is not None:
+                miss.append((rig.grip_miss, f))
             rig.key(f)
             digest.update(pose_text(rig.pb).encode())
+        if miss:
+            print(f"STRIKES {name} grip: the weapon ends {max(miss)[0]:.0f} deg from its aim at worst (frame {max(miss)[1]}), "
+                  f"{sum(m for m, _ in miss) / len(miss):.0f} on average")
         meta[name] = {
             "frames": last + 1, "seconds": round(last / FPS, 4),
             "active": None if active is None else {"start": round(active[0] / FPS, 4), "end": round(active[1] / FPS, 4)},
@@ -1463,6 +1622,8 @@ def grip_matrix(arm):
 
 GRIP_PALMWARD_CM = 2.5
 GRIP_TILT_DEG = 45.0
+GRIP_LEAD_WEIGHT = 0.5
+TIP_PELVIS_MAX_DEG = 16  # the most a kick tips the pelvis back to keep the hip in range (tip_pelvis)  # how much the knuckle side leading counts against the shaft's aim in fit_grip
 
 
 def load_weapon(path):
@@ -1583,10 +1744,11 @@ def main():
     check_clips(arm, meta, findings)
     for line in findings.failed:
         print(line)
-    if findings.failed and args.strict:
-        raise SystemExit(f"STRIKES: {len(findings.failed)} check(s) FAILED; nothing exported (--strict, clip_checks.py, issue #143)")
+    if findings.failed and not args.report_only:
+        raise SystemExit(f"STRIKES: {len(findings.failed)} check(s) FAILED; nothing exported (clip_checks.py, issue #143; "
+                         "--report-only exports anyway)")
     if findings.failed:
-        print(f"STRIKES: {len(findings.failed)} check(s) over their limits; reported only (--strict fails the build)")
+        print(f"STRIKES: {len(findings.failed)} check(s) over their limits; exported anyway (--report-only)")
     out_dir = HERE if args.install else SCRATCH
     out_dir.mkdir(parents=True, exist_ok=True)
     for o in bpy.data.objects:
