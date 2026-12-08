@@ -43,4 +43,5 @@ Do not edit rows by hand unless Steam and the ledger disagree and you are fixing
 | 0.1.31 | 27175656 | 6e150564c6ea3713ad0480c51ca13ddafae6cc99 | 2026-12-06T00:36:48Z | 2026-12-06T00:36:48Z | 2026-12-06T01:51:33Z |  |  | Captured boxer footwork in the guard; dropped weapons stay clear of a wide stance |
 | 0.1.32 | 27176409 | a82d6419857a08bff1cb4c9480dd5a1ea2e3fba7 | 2026-12-06T01:51:33Z | 2026-12-06T01:51:33Z | 2026-12-06T19:54:28Z |  |  | Captured front kick; planted feet and capped travel in captured strikes |
 | 0.1.33 | 27188558 | 12222eb07edce2655c9b5c2575aa11cc13ec8b70 | 2026-12-06T19:54:28Z | 2026-12-06T19:54:28Z | 2026-12-07T02:11:55Z |  |  | Play-tests record themselves off screen |
-| 0.1.34 | 27193517 | d3edddbfd06d5e1ff5b1eef67b0383855a705f37 | 2026-12-07T02:11:55Z | 2026-12-07T02:11:55Z |  |  |  |  |
+| 0.1.34 | 27193517 | d3edddbfd06d5e1ff5b1eef67b0383855a705f37 | 2026-12-07T02:11:55Z | 2026-12-07T02:11:55Z | 2026-12-08T02:26:04Z |  |  |  |
+| 0.1.35 | 27220408 | c3799e98cd9b45008647bba488fdfa7150af7104 | 2026-12-08T02:26:04Z | 2026-12-08T02:26:04Z |  |  |  |  |
