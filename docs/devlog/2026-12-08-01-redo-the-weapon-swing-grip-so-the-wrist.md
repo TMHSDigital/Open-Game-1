@@ -13,7 +13,11 @@ clip: null
 
 ## Narrative
 
-<!-- narrative -->
+The weapon swings were the last clips the clip checks flagged in any number: the build aimed the weapon and set the hand to match, which bent the wrist up to 124 degrees and turned the forearm far past what the ragdoll allows. The grip is now fitted instead of forced. The forearm turns about its length and the hand at the wrist, each only as far as its range, and the build picks the turn that points the weapon nearest its aim. The weapon still rests over the shoulder in the guard and sweeps across at shoulder height. It ends at most 32 degrees from where the old grip aimed it, in the forehand's guard, and 7 degrees on average. The guard hand's forearm, the head and the feet are clamped the same way, and the swinging arm's elbow swings out when the shoulder passes its range.
+
+The front kick's hip was the other one over. The kick now tips the pelvis back about the line through the hips, as a kicker leans back at full extension, and swings the knee again until the hip is inside its range. Both feet stay where they were, so the kick lands on the same target. Widening the hip's twist to a body's range was tried and turned out not to be needed, so the ragdoll's own limits stay.
+
+With no clip over any check, the checks now fail the build by default; `--report-only` exports anyway. Issue #143 is closed. The full play-test passed 138 of 141 checks: the three misses are frame-time spikes in segments that do not use these clips, the same kind seen before. Build 0.1.36 is on the development branch.
 
 ## Changes
 
