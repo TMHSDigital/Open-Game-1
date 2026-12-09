@@ -120,6 +120,8 @@ td.id { white-space: nowrap; font-family: var(--mono); font-size: .86rem; }
 @media (max-width: 52rem) {
   .two, .moves { grid-template-columns: 1fr; }
   .hero { min-height: 30rem; }
+  /* The text spans the whole width here, so the still is darkened evenly behind all of it. */
+  .hero::after { background: rgba(16,19,22,.86); }
   .hero-cap { left: clamp(1rem, 4vw, 2.5rem); text-align: left; }
   .shots { grid-template-columns: 1fr 1fr; }
   /* Each build stacks as a short block, its labels taken from the column names. */
