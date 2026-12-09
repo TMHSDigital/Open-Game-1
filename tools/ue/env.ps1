@@ -42,11 +42,13 @@ $GameDir     = Join-Path $RepoRoot 'Game'
 $Proj        = Join-Path $GameDir "$ProjectName.uproject"
 
 # UBT = UnrealBuildTool (compiles C++). UAT = AutomationTool (cooks and packages builds).
-$UBT       = Join-Path $UeRoot 'Engine\Build\BatchFiles\Build.bat'
-$UAT       = Join-Path $UeRoot 'Engine\Build\BatchFiles\RunUAT.bat'
-$Editor    = Join-Path $UeRoot 'Engine\Binaries\Win64\UnrealEditor.exe'
+# [IO.Path]::Combine, not Join-Path: Join-Path throws when the drive does not exist, so loading this
+# file on a machine without the default engine drive (a CI runner) would fail before any check.
+$UBT       = [IO.Path]::Combine($UeRoot, 'Engine\Build\BatchFiles\Build.bat')
+$UAT       = [IO.Path]::Combine($UeRoot, 'Engine\Build\BatchFiles\RunUAT.bat')
+$Editor    = [IO.Path]::Combine($UeRoot, 'Engine\Binaries\Win64\UnrealEditor.exe')
 # The -Cmd variant is a console build of the editor, used for headless tests and commandlets.
-$EditorCmd = Join-Path $UeRoot 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
+$EditorCmd = [IO.Path]::Combine($UeRoot, 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe')
 
 $McpUrl      = 'http://127.0.0.1:8000/mcp'
 # Packaged builds go outside the repo: they are large and never committed.
@@ -57,7 +59,7 @@ $LogsDir     = Join-Path $GameDir 'Saved\Logs'
 
 # "5.8.3-58210709" from the engine's Build.version, for capture metadata.
 function Get-UeVersion {
-    $buildVersion = Join-Path $UeRoot 'Engine\Build\Build.version'
+    $buildVersion = [IO.Path]::Combine($UeRoot, 'Engine\Build\Build.version')
     if (-not (Test-Path -LiteralPath $buildVersion)) { return 'unknown' }
     $v = Get-Content -LiteralPath $buildVersion -Raw | ConvertFrom-Json
     "$($v.MajorVersion).$($v.MinorVersion).$($v.PatchVersion)-$($v.Changelist)"
