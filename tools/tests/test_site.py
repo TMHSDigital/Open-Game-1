@@ -295,6 +295,35 @@ def test_pages_name_their_canonical_address(repo, tmp_path):
     assert 'rel="canonical"' not in (out / "404.html").read_text("utf-8")
 
 
+def test_social_tags_match_the_canonical_address_and_name_the_image(repo, tmp_path):
+    (repo / ".git").mkdir()
+    (repo / ".git" / "config").write_text(
+        '[remote "origin"]\n\turl = https://github.com/Someone/project.git\n', "utf-8")
+    out = tmp_path / "_site"
+    site.build(repo, out)
+    base = "https://someone.github.io/project/"
+    index = (out / "index.html").read_text("utf-8")
+    assert f'<meta property="og:url" content="{base}">' in index
+    assert "<title>Combat Simulator: a physics combat sandbox, built in public</title>" in index
+    assert f'<meta property="og:image" content="{base}{site.SOCIAL_IMAGE}">' in index
+    assert '<meta property="og:image:width" content="1200">' in index
+    assert 'name="twitter:image:alt"' in index
+    assert "<title>Steam builds - Combat Simulator</title>" in (out / "builds.html").read_text("utf-8")
+    assert '<meta property="og:type" content="article">' in (out / "devlog/2026-11-22-b.html").read_text("utf-8")
+
+
+def test_not_found_page_is_not_indexed_and_links_from_the_site_root(repo, tmp_path):
+    (repo / ".git").mkdir()
+    (repo / ".git" / "config").write_text(
+        '[remote "origin"]\n\turl = https://github.com/Someone/project.git\n', "utf-8")
+    out = tmp_path / "_site"
+    site.build(repo, out)
+    page = (out / "404.html").read_text("utf-8")
+    assert '<meta name="robots" content="noindex">' in page
+    # Served at any depth, so its links start from the root path, never from the page.
+    assert 'href="/project/index.html"' in page and 'href="/project/static/site.css"' in page
+
+
 def test_decisions_page_links_each_open_question_to_its_issue(repo, tmp_path):
     (repo / ".git").mkdir()
     (repo / ".git" / "config").write_text(

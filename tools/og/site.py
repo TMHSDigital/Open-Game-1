@@ -13,6 +13,7 @@ import re
 import shutil
 import sys
 from pathlib import Path
+from urllib.parse import urlparse
 
 from markdown_it import MarkdownIt
 
@@ -40,6 +41,13 @@ def _esc(s) -> str:
 
 DESCRIPTION = ("Combat Simulator, a physics-driven combat simulator for Steam built in public with "
                "Unreal Engine 5.8: every decision, work session and build is published here.")
+
+# The preview image link shares and search results show: a JPEG, which every service reads, at the
+# 1200 by 630 size they crop to. It is a still of the current build (site/static/img/).
+SOCIAL_IMAGE = "static/img/social.jpg"
+SOCIAL_SIZE = (1200, 630)
+SOCIAL_ALT = ("A pale fighter lands a front kick on an orange opponent in Combat Simulator, "
+              "on a grey grid plane.")
 
 
 def steam_status(ledger: str) -> str:
@@ -121,26 +129,43 @@ class _Site:
         return (self.site_dir / "templates" / f"{name}.html").read_text("utf-8")
 
     def page(self, rel: str, title: str, template: str, values: dict[str, str],
-             description: str = DESCRIPTION, nav: str = "") -> None:
+             description: str = DESCRIPTION, nav: str = "", full_title: str = "") -> None:
         root = "../" * rel.count("/")
+        if rel == "404.html" and self.base:
+            # GitHub Pages serves the not-found page at whatever address was asked for, at any
+            # depth, so its links start from the site's root path, not from the page.
+            root = urlparse(self.base).path
         content = _fill(self.template(template), {**values, "root": root})
+        full_title = full_title or f"{title} - Combat Simulator"
         # Social previews need absolute addresses; without a published base they are left out.
         social = ""
         if self.base:
-            image = f"{self.base}static/img/fight-kick.webp"
-            social = (f'<meta property="og:type" content="website">\n'
+            # One address per page: the home page is the site's root.
+            url = self.base if rel == "index.html" else self.base + rel
+            kind = "article" if rel.startswith(("devlog/", "decisions/", "milestones/")) else "website"
+            image = self.base + SOCIAL_IMAGE
+            social = (f'<meta property="og:type" content="{kind}">\n'
                       f'<meta property="og:site_name" content="Combat Simulator">\n'
-                      f'<meta property="og:title" content="{_esc(title)}">\n'
+                      f'<meta property="og:title" content="{_esc(full_title)}">\n'
                       f'<meta property="og:description" content="{_esc(description)}">\n'
-                      f'<meta property="og:url" content="{_esc(self.base + rel)}">\n'
+                      f'<meta property="og:url" content="{_esc(url)}">\n'
                       f'<meta property="og:image" content="{_esc(image)}">\n'
-                      f'<meta name="twitter:card" content="summary_large_image">')
+                      f'<meta property="og:image:type" content="image/jpeg">\n'
+                      f'<meta property="og:image:width" content="{SOCIAL_SIZE[0]}">\n'
+                      f'<meta property="og:image:height" content="{SOCIAL_SIZE[1]}">\n'
+                      f'<meta property="og:image:alt" content="{_esc(SOCIAL_ALT)}">\n'
+                      f'<meta property="og:locale" content="en_US">\n'
+                      f'<meta name="twitter:card" content="summary_large_image">\n'
+                      f'<meta name="twitter:title" content="{_esc(full_title)}">\n'
+                      f'<meta name="twitter:description" content="{_esc(description)}">\n'
+                      f'<meta name="twitter:image" content="{_esc(image)}">\n'
+                      f'<meta name="twitter:image:alt" content="{_esc(SOCIAL_ALT)}">')
             if rel != "404.html":
-                # One address per page for search engines: the home page is the site's root.
-                canonical = self.base if rel == "index.html" else self.base + rel
-                social += f'\n<link rel="canonical" href="{_esc(canonical)}">'
+                social += f'\n<link rel="canonical" href="{_esc(url)}">'
+        if rel == "404.html":
+            social += '\n<meta name="robots" content="noindex">'
         repo_link = (f'<a href="https://github.com/{self.slug}">Source on GitHub</a>' if self.slug else "")
-        text = _fill(self.template("base"), {"title": _esc(title), "root": root, "content": content,
+        text = _fill(self.template("base"), {"title": _esc(full_title), "root": root, "content": content,
                                               "description": _esc(description), "social": social,
                                               "repo": repo_link})
         # The current section is marked in the navigation, for the eye and for screen readers.
@@ -474,7 +499,8 @@ class _Site:
         self.page("index.html", "Home", "home",
                   {"in_build": in_build_html, "status": status_html, "recent": self.timeline(entries[:6]),
                    "captures": captures_html, "sessions": str(len(entries)), "decisions": str(len(adrs)),
-                   "builds": str(len(builds))}, nav="home")
+                   "builds": str(len(builds))}, nav="home",
+                  full_title="Combat Simulator: a physics combat sandbox, built in public")
 
     def extras(self) -> None:
         """The not-found page, robots.txt and the sitemap."""
@@ -527,6 +553,9 @@ def build(repo: Path, out: Path, site_dir: Path | None = None) -> list[str]:
     s.home(entries)
     s.extras()
     broken = broken_links(s.out)
+    if not (s.out / SOCIAL_IMAGE).is_file():
+        # Pages name it by absolute address, which the relative link check does not follow.
+        broken.append(("every page", f"og:image {SOCIAL_IMAGE}"))
     if broken:
         raise SystemExit("og site build: broken relative link(s), nothing should be deployed:\n"
                          + "\n".join(f"  {page}: {link}" for page, link in broken))

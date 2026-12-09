@@ -10,6 +10,7 @@ on:
       - "tools/og/**"
       - "tools/pyproject.toml"
       - "tools/uv.lock"
+      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:
@@ -23,6 +24,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      index-sha256: ${{ steps.digest.outputs.index }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,6 +34,9 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - name: Build site
         run: uv run --locked --project tools python -m og site build --out _site
+      - name: Digest of the home page, for the live check
+        id: digest
+        run: echo "index=$(sha256sum _site/index.html | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: _site
@@ -38,6 +44,8 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      page_url: ${{ steps.deployment.outputs.page_url }}
     permissions:
       pages: write
       id-token: write
@@ -47,3 +55,34 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  verify:
+    # A deploy is not done until the live site serves it. The CDN can lag a minute or two, so the
+    # home page is fetched until it matches the build, then the pages a visitor and a crawler
+    # need are checked: the not-found page answers 404, the rest 200.
+    needs: [build, deploy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Live site serves this build
+        env:
+          SITE: ${{ needs.deploy.outputs.page_url }}
+          WANT: ${{ needs.build.outputs.index-sha256 }}
+        run: |
+          SITE="${SITE%/}/"
+          for i in $(seq 1 30); do
+            got=$(curl -fsSL "${SITE}index.html?v=${GITHUB_SHA}" | sha256sum | cut -d' ' -f1 || true)
+            if [ "$got" = "$WANT" ]; then echo "Home page matches the build (try $i)."; break; fi
+            if [ "$i" = 30 ]; then echo "::error::The live home page does not match this build after 5 minutes."; exit 1; fi
+            sleep 10
+          done
+          status=0
+          for path in "" devlog.html gallery.html decisions.html builds.html feed.xml sitemap.xml robots.txt static/site.css static/img/social.jpg; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "${SITE}${path}")
+            echo "${code} /${path}"
+            [ "$code" = 200 ] || { echo "::error::/${path} answered ${code}"; status=1; }
+          done
+          code=$(curl -s -o /dev/null -w '%{http_code}' "${SITE}no-such-page-${GITHUB_SHA}")
+          echo "${code} /no-such-page (want 404)"
+          [ "$code" = 404 ] || { echo "::error::a missing page answered ${code}, not 404"; status=1; }
+          exit $status

@@ -4,9 +4,9 @@
 
 **A combat sandbox where the fight is physics. Built in public with Unreal Engine 5.8, for Steam.**
 
-<img src="site/static/img/fight-kick-wide.webp" width="760" alt="A pale fighter lands a front kick on an orange opponent, which flashes red and doubles over; a yellow mark reads 339 stagger." />
+<img src="site/static/img/fight-kick-wide.webp" width="760" alt="A pale fighter's front kick lands on the orange opponent's midsection; the opponent flashes red and a yellow mark reads 339 stagger." />
 
-<sub>A front kick in the current build, from a recorded play-test: 339 cm/s into the opponent's midsection, a stagger.</sub>
+<sub>A front kick in build 0.1.36, from a recorded play-test: the captured kick lands 339 cm/s into the opponent's midsection, a stagger.</sub>
 
 <br /><br />
 
@@ -28,12 +28,12 @@ It is an early prototype, made by one developer, and every design decision, work
 
 <table>
 <tr>
-<td width="33%"><img src="site/static/img/fight-weapon.webp" alt="The pale fighter swings a rusty pipe into the orange opponent's shoulder, which is bruised purple; an orange mark reads 534 knockdown." /></td>
+<td width="33%"><img src="site/static/img/fight-weapon.webp" alt="Seen from behind, the pale fighter swings a rusty pipe into the orange opponent, which flashes red; its shoulder is bruised purple and an orange mark reads 534 knockdown." /></td>
 <td width="33%"><img src="site/static/img/fight-straight.webp" alt="The pale fighter's motion-captured cross lands on the orange opponent's face; a yellow mark reads 171 stagger." /></td>
 <td width="33%"><img src="site/static/img/fight-taken.webp" alt="The orange opponent's punch lands on the fighter, who flashes red; a red mark reads 80 stagger, and a stamina bar sits over the opponent's head." /></td>
 </tr>
 <tr>
-<td><sub>A forehand with the rusty pipe, from the weapon play-test of 2026-12-05: a knockdown, and the shoulder it struck is bruised.</sub></td>
+<td><sub>A forehand with the rusty pipe, from the play-test of 2026-12-09: a knockdown, and the shoulder it struck is bruised.</sub></td>
 <td><sub>The motion-captured cross to the head. The mark gives the size of the hit.</sub></td>
 <td><sub>The opponent fights back: its punch lands, the struck body flashes, and its stamina bar is over its head.</sub></td>
 </tr>
@@ -169,7 +169,7 @@ tools/hooks/      Git hooks (secrets, asset and decision checks; Git LFS)
 tools/tests/      Tests for the Python tooling
 steam/templates/  SteamPipe build configs (no IDs)
 site/             Devlog site templates
-.github/          CI (checks, the Pages deploy) and Dependabot
+.github/          CI (checks, the Pages deploy and its live check, external links) and Dependabot
 .claude/skills/   Project skills for Claude Code
 ```
 
