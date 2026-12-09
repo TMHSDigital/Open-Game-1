@@ -152,3 +152,13 @@ Skill: Game-Systems `catalogue-sync` (run from `E:\Game-Systems`). Tools: `git`,
 4. `python scripts/catalogue.py build`, then `python scripts/catalogue.py check` must report 0 errors.
 5. Commit in Game-Systems (no emojis, no em dashes, no Steam IDs). Push only when the owner says so.
 6. Update the row in `docs/systems/README.md` here (Status `contributes` once catalogued).
+
+## Hosted CI and the site
+
+Three GitHub Actions workflows run on GitHub's runners. None of them builds Unreal or touches Steam: those need the local engine and the Steam login, so they stay with `tools/ue/` and `tools/steam/release.ps1`. The details of each job are in `docs/TOOLS.md` (GitHub Actions).
+
+1. `checks` runs on every push to `main` and every pull request: lint, the Python tests on Linux and Windows, `og check --tracked` (secrets, asset licenses, decisions), the commit message and identity scan, `pip-audit`, `og docs check`, a site build, and the release script's tests. A red `checks` on `main` is fixed before the next session ends.
+2. `pages` builds the site from `main` and deploys it when the README, `docs/`, `site/` or the `og` tooling change, then fetches the live home page until it matches the build and checks that the main pages answer 200 and a missing page 404. Run it by hand (`gh workflow run pages.yml --repo TMHSDigital/Open-Game-1`) after changing only the Pages settings.
+3. `links` follows every external link in the README, `CREDITS.md`, `docs/` and the built site: on pushes that change them, every Monday, and by hand. A dead link is fixed at its source in `docs/` or the README, never in the built site.
+
+To change what the site shows, edit `site/templates/` and `site/static/` (the stills of the game, the stylesheet, the social image) or the docs they read, run `uv run --project tools python -m og site build --out _site` and open `_site/index.html`. Stills on the site and in the README come from a play-test of the current build (`_scratch/playtest/`, skill `playtest`); a still of a retired model or motion is replaced, not kept.
