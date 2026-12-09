@@ -47,7 +47,7 @@ It is an early prototype, made by one developer, and every design decision, work
 | **Engine** | Unreal Engine 5.8, C++ project in [`Game/`](Game/): a start plane, a movement gym and a capture stage |
 | **Latest block** | [Decision 0031](docs/decisions/0031-strikes-and-locomotion-are-full-body-cmu-retargets.md): strikes and locomotion become full-body CMU retargets; [0030](docs/decisions/0030-a-weapon-spawn-menu-puts-any-weapon-in-the-player-s-hand.md): a weapon spawn menu |
 | **Steam** | Build 0.1.36 is live on the private development branch; build 0.1.23 is live on the default branch (promoted 2026-11-29 UTC); the game is not publicly available yet ([setup checklist](docs/steam/SETUP-CHECKLIST.md), [build history](https://tmhsdigital.github.io/Open-Game-1/builds.html)) |
-| **Latest devlog** | [Redo the weapon swing grip](docs/devlog/2026-12-08-01-redo-the-weapon-swing-grip-so-the-wrist.md) |
+| **Latest devlog** | [Polish the README and Pages site, and add hosted CI](docs/devlog/2026-12-09-01-polish-the-readme-and-pages-site-and-add.md) |
 
 ## In the build
 
