@@ -41,7 +41,8 @@ jobs:
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
           # Relative links are the checks workflow's job; here only http(s) addresses are followed.
-          # The site's own address is left out: the deploy job checks the live site.
+          # The site's own address is left out: the deploy job checks the live site. So is the
+          # not-found page, whose links start from the site's root path: og site build checks them.
           args: >-
             --no-progress
             --scheme https --scheme http
@@ -49,6 +50,7 @@ jobs:
             --accept 200..=299,403,429
             --exclude '^https://tmhsdigital\.github\.io/Open-Game-1/'
             --exclude '^https://github\.com/TMHSDigital/Open-Game-1/(edit|new)/'
+            --exclude-path '_site/404.html'
             README.md CREDITS.md 'docs/**/*.md' '_site/**/*.html'
           fail: true
           jobSummary: true

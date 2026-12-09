@@ -387,3 +387,12 @@ def test_readme_section_stops_at_the_next_heading():
     text = "# T\n\n## In the build\n\nA\n\n### Sub\n\nB\n\n## Other\n\nC\n"
     assert site.readme_section(text, "In the build") == "A\n\n### Sub\n\nB"
     assert site.readme_section(text, "Missing") == ""
+
+
+def test_broken_links_resolves_root_path_links_from_the_site_root(tmp_path):
+    (tmp_path / "static").mkdir()
+    (tmp_path / "static" / "site.css").write_text("", "utf-8")
+    (tmp_path / "404.html").write_text(
+        '<a href="/project/static/site.css">ok</a><a href="/project/gone.html">gone</a>', "utf-8")
+    assert site.broken_links(tmp_path, "/project/") == [("404.html", "/project/gone.html")]
+    assert site.broken_links(tmp_path) == []

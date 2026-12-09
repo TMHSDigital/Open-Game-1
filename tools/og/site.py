@@ -552,7 +552,7 @@ def build(repo: Path, out: Path, site_dir: Path | None = None) -> list[str]:
     s.builds()
     s.home(entries)
     s.extras()
-    broken = broken_links(s.out)
+    broken = broken_links(s.out, urlparse(s.base).path if s.base else "")
     if not (s.out / SOCIAL_IMAGE).is_file():
         # Pages name it by absolute address, which the relative link check does not follow.
         broken.append(("every page", f"og:image {SOCIAL_IMAGE}"))
@@ -562,15 +562,23 @@ def build(repo: Path, out: Path, site_dir: Path | None = None) -> list[str]:
     return s.skipped
 
 
-def broken_links(out: Path) -> list[tuple[str, str]]:
-    """(page, link) for every relative href or src in the built site whose target is missing."""
+def broken_links(out: Path, root_path: str = "") -> list[tuple[str, str]]:
+    """(page, link) for every relative href or src in the built site whose target is missing.
+
+    root_path is the site's path on its host ("/Open-Game-1/"): a link that starts with it (the
+    not-found page's) is resolved from the site's root."""
     bad = []
     for page in sorted(out.rglob("*.html")):
         for link in _LINK_ATTR.findall(page.read_text("utf-8")):
             link = html.unescape(link)
-            if _NOT_RELATIVE.match(link):
+            path = link.split("#")[0]
+            if root_path and path.startswith(root_path):
+                target = out / path[len(root_path):]
+            elif _NOT_RELATIVE.match(link):
                 continue
-            if not (page.parent / link.split("#")[0]).exists():
+            else:
+                target = page.parent / path
+            if not target.exists():
                 bad.append((page.relative_to(out).as_posix(), link))
     return bad
 
