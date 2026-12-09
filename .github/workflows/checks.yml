@@ -25,7 +25,7 @@ jobs:
           lfs: false
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Python lint (ruff.toml)
         run: uv run --locked --project tools ruff check .
       - name: Tests
@@ -74,7 +74,7 @@ jobs:
         with:
           lfs: false
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: README status and doc links
         run: uv run --locked --project tools python -m og docs check
       - name: Site builds with no broken links
@@ -91,7 +91,7 @@ jobs:
         with:
           lfs: false
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: PowerShell lint (tools/PSScriptAnalyzerSettings.psd1)
         shell: pwsh
         run: |
