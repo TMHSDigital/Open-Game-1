@@ -1,0 +1,57 @@
+name: links
+
+# External links in the README, the docs and the built site. The checks workflow already fails on
+# a broken relative link (og docs check, og site build); this one follows the links that leave the
+# repository, which can break without any commit here, so it also runs weekly.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "README.md"
+      - "CREDITS.md"
+      - "docs/**"
+      - "site/**"
+      - "tools/og/site.py"
+      - ".github/workflows/links.yml"
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: links-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  links:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          lfs: false
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: Build site
+        run: uv run --locked --project tools python -m og site build --out _site
+      - name: Check external links
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          # Relative links are the checks workflow's job; here only http(s) addresses are followed.
+          # The site's own address is left out: the deploy job checks the live site.
+          args: >-
+            --no-progress
+            --scheme https --scheme http
+            --max-retries 4 --retry-wait-time 5 --timeout 30
+            --accept 200..=299,403,429
+            --exclude '^https://tmhsdigital\.github\.io/Open-Game-1/'
+            --exclude '^https://github\.com/TMHSDigital/Open-Game-1/(edit|new)/'
+            README.md CREDITS.md 'docs/**/*.md' '_site/**/*.html'
+          fail: true
+          jobSummary: true
+          format: markdown
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
